@@ -1,0 +1,694 @@
+import * as THREE from 'three';
+import {
+  mat, wind, windMat, createTree, createPalm, createStone, createBoulder, createStump, createPebbles,
+  createReeds, createBush, createFlowers, createGrassTuft, createMushroom, createZoneSign,
+} from './models.js';
+
+export const HALF = 62;
+const PATH = [[-6, -13], [-6, -4], [-2, 2], [4, 6], [14, 8]];
+const GRASS = ['#8fb74a', '#7fab3e', '#9cc553', '#6f9e3c', '#86b04a', '#93bd4e'];
+const LOCKED = ['#5d7f3c', '#567535', '#64863f'];
+const GREENS = ['#8db342', '#7aa83a', '#a7c84f', '#5e8e3a', '#6f9d3c'];
+const PINES = ['#2f5a3a', '#365f3f', '#41703f', '#2a4d36'];
+const AUTUMN = ['#e08a3c', '#d9722c', '#e8b04a'];
+const SAND = '#e8cf93';
+const SEABED = '#4d8c9c';
+const SHALLOW = new THREE.Color('#8fe0cf');
+const MID = new THREE.Color('#4ab6c9');
+const DEEP = new THREE.Color('#2c86b8');
+
+// Land zones. The first is open; the rest are cleared on the map tab.
+// A 'fill' zone is a cove of sea that becomes land once it is filled in.
+export const ZONES = [
+  { name: 'Стартовая долина', x: 0, z: 0, r: 26, open: true, cost: null },
+  { name: 'Восточная опушка', x: 34, z: 0, r: 13, open: false, level: 1, cost: { coins: 120, wood: 120 } },
+  { name: 'Северный лес', x: -6, z: -30, r: 13, open: false, level: 2, cost: { coins: 180, wood: 180 } },
+  { name: 'Луг у реки', x: -28, z: 6, r: 11, open: false, level: 2, cost: { coins: 220, wood: 220 } },
+  { name: 'Южный берег', x: 6, z: 28, r: 11, open: false, level: 3, cost: { coins: 260, wood: 260 } },
+  { name: 'Бухта', x: 50, z: -20, r: 11, open: false, kind: 'fill', level: 4, cost: { coins: 360, stone: 80 } },
+  { name: 'Дальний мыс', x: -44, z: -28, r: 11, open: false, level: 5, cost: { coins: 420, wood: 300, stone: 120 } },
+];
+
+const blockers = [];
+const worldObjects = []; // gatherable trees and stones
+const zoneProps = []; // everything that belongs to a zone
+const swayers = []; // tree crowns, grass and reeds that move in the wind
+let water = null;
+let groundGeo = null;
+const waterTime = { value: 0 };
+const treeData = []; // forest records, drawn as instanced meshes
+const stoneData = [];
+const instanceMeshes = [];
+const UP = new THREE.Vector3(0, 1, 0);
+
+export function addBlocker(x, z, r, obj) {
+  blockers.push({ x, z, r, obj });
+}
+
+// Frees the ground where a building stood, when it is sold or moved.
+export function removeBlocker(obj) {
+  for (let i = blockers.length - 1; i >= 0; i--) {
+    if (blockers[i].obj === obj) blockers.splice(i, 1);
+  }
+}
+
+export function distToLine(x, z, pts) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
+// The island is a wobbly circle: coastRadius gives its edge at each angle.
+function coastRadius(th) {
+  return 44 + 5.2 * Math.sin(3 * th + 1) + 3.4 * Math.sin(5 * th + 2.3) + 1.7 * Math.sin(9 * th + 0.5);
+}
+
+export function coastDist(x, z) {
+  return coastRadius(Math.atan2(z, x)) - Math.hypot(x, z);
+}
+
+function ratio(x, z) {
+  return Math.hypot(x, z) / coastRadius(Math.atan2(z, x));
+}
+
+export function zoneIndexAt(x, z) {
+  return ZONES.findIndex((zn) => Math.hypot(zn.x - x, zn.z - z) <= zn.r);
+}
+
+export function spaceFree(x, z, r, except = null) {
+  return blockers.every((b) => b.obj.userData.gone || b.obj === except || Math.hypot(b.x - x, b.z - z) >= b.r + r);
+}
+
+// Where an animal may stand: on dry land, off the trail, and clear of the sea edge.
+export function animalSpotOk(x, z) {
+  if (coastDist(x, z) < 2.2) return false;
+  return distToLine(x, z, PATH) > 0.7;
+}
+
+// A building needs open land: not in the sea, not on the beach, clear space.
+export function canBuild(x, z, r) {
+  const zone = ZONES.find((zn) => zn.open && Math.hypot(zn.x - x, zn.z - z) <= zn.r - r);
+  if (!zone) return false;
+  // Filled coves are dry land, even though the coast line has not moved.
+  if (zone.kind !== 'fill' && coastDist(x, z) < 3.2 + r) return false;
+  if (distToLine(x, z, PATH) < 0.9 + r) return false;
+  return spaceFree(x, z, r);
+}
+
+function hash(x, z) {
+  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function rand(s) {
+  return (Math.random() * 2 - 1) * s;
+}
+
+function inClearing(x, z) {
+  return x > -24 && x < 16 && z > -18 && z < 18;
+}
+
+// Flat land up to 84% of the way to the coast, then a slope into the sea.
+function heightAt(x, z) {
+  const d = ratio(x, z);
+  if (d <= 0.84) return (hash(x, z) - 0.5) * 0.1;
+  return Math.max(-2, -(d - 0.84) * 10);
+}
+
+const GRASS_A = new THREE.Color('#7fab3e');
+const GRASS_B = new THREE.Color('#9cc553');
+const GRASS_C = new THREE.Color('#6f9e3c');
+const GRASS_D = new THREE.Color('#8fb74a');
+
+function colorAt(cx, cz, c) {
+  const zi = zoneIndexAt(cx, cz);
+  const zone = zi >= 0 ? ZONES[zi] : null;
+  if (zone && zone.kind === 'fill' && zone.open) return c.set('#8fb74a');
+  const d = ratio(cx, cz);
+  if (d > 1) return c.set(SEABED);
+  if (d > 0.8) return c.set(SAND);
+  if (zone && !zone.open) return c.set(LOCKED[0]);
+  // soft, slowly changing greens instead of hard patches
+  const a = 0.5 + 0.5 * Math.sin(cx * 0.09 + cz * 0.06 + 1.3);
+  const b = 0.5 + 0.5 * Math.sin(cx * 0.05 - cz * 0.11 + 2.7);
+  c.copy(GRASS_A).lerp(GRASS_B, a).lerp(GRASS_C, b * 0.35).lerp(GRASS_D, 0.18 * Math.sin(cx * 0.21 + cz * 0.17));
+  return c;
+}
+
+// Colours every vertex: shared vertices blend, so the meadow reads smoothly.
+function paintGround() {
+  const pos = groundGeo.attributes.position;
+  const colors = groundGeo.attributes.color;
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    colorAt(pos.getX(i), pos.getZ(i), c);
+    const v = 0.96 + 0.07 * hash(pos.getX(i) * 1.7, pos.getZ(i) * 1.9);
+    colors.setXYZ(i, c.r * v, c.g * v, c.b * v);
+  }
+  colors.needsUpdate = true;
+}
+
+// Thousands of blades, clover, daisies and pebbles in one draw call each.
+export function buildMeadow(scene) {
+  const layers = [
+    { geometry: new THREE.ConeGeometry(0.06, 0.42, 4), n: 1300, colors: ['#6f9e3c', '#7fab3e', '#8fb74a', '#a7c84f'], y: 0.18, scale: [0.9, 1.7], base: '#ffffff' },
+    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 380, colors: ['#fff7d6', '#ffd34d', '#f7a8c4'], y: 0.26, scale: [0.9, 1.3] },
+    { geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 180, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.9, 1.4] },
+  ];
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  const col = new THREE.Color();
+
+  for (const layer of layers) {
+    const mesh = new THREE.InstancedMesh(layer.geometry, windMat(layer.base || '#ffffff'), layer.n);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    let placed = 0;
+    for (let i = 0; i < layer.n * 6 && placed < layer.n; i++) {
+      const x = rand(HALF - 3);
+      const z = rand(HALF - 3);
+      const dc = coastDist(x, z);
+      if (dc < 3) continue;
+      // keep the trails clear, but let grass and flowers grow on the meadow
+      if (distToLine(x, z, PATH) < 1.0) continue;
+      if (layer.y < 0.2 && nearPath(x, z)) continue;
+      pos.set(x, layer.y + heightAt(x, z), z);
+      q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
+      const s = layer.scale[0] + Math.random() * (layer.scale[1] - layer.scale[0]);
+      scl.set(s, s, s);
+      m.compose(pos, q, scl);
+      mesh.setMatrixAt(placed, m);
+      col.set(layer.colors[Math.floor(Math.random() * layer.colors.length)]);
+      mesh.setColorAt(placed, col);
+      placed++;
+    }
+    mesh.count = placed;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+  }
+}
+
+function buildGround(scene) {
+  const size = HALF * 2;
+  groundGeo = new THREE.PlaneGeometry(size, size, 96, 96).rotateX(-Math.PI / 2);
+  const pos = groundGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  groundGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
+  groundGeo.computeVertexNormals();
+  paintGround();
+
+  const ground = new THREE.Mesh(
+    groundGeo,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
+  );
+  ground.receiveShadow = true;
+  ground.userData.type = 'ground';
+  scene.add(ground);
+
+  const seabed = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), mat(SEABED));
+  seabed.position.y = -2;
+  scene.add(seabed);
+}
+
+// A large sea. The waves move on the GPU, so no vertices are touched each frame.
+function buildWater(scene) {
+  const geometry = new THREE.PlaneGeometry(2000, 2000, 60, 60).rotateX(-Math.PI / 2);
+  const pos = geometry.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.min(1, Math.abs(coastDist(pos.getX(i), pos.getZ(i))) / 10);
+    if (t < 0.5) c.copy(SHALLOW).lerp(MID, t * 2);
+    else c.copy(MID).lerp(DEEP, (t - 0.5) * 2);
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true, flatShading: true, transparent: true, opacity: 0.82, roughness: 0.3,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterTime;
+    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      transformed.y += 0.05 * sin(transformed.x * 0.45 + uTime * 1.1) * cos(transformed.z * 0.4 + uTime * 0.8);
+      transformed.y += 0.022 * sin(transformed.x * 1.1 - uTime * 1.6 + transformed.z * 0.7);`
+    );
+  };
+
+  water = new THREE.Mesh(geometry, material);
+  water.position.y = -0.25;
+  scene.add(water);
+
+  // A flat ocean reaching the horizon, so the map never ends in a visible edge.
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2), mat('#2c86b8'));
+  far.position.y = -0.32;
+  scene.add(far);
+}
+
+// Wind and water move in shaders; only the palms are turned here.
+export function animateWorld(t) {
+  wind.value = t;
+  waterTime.value = t;
+  for (const o of swayers) {
+    const sway = Math.sin(t * 1.3 + o.userData.phase) * 0.035;
+    if (o.userData.crown) o.userData.crown.rotation.z = sway;
+  }
+}
+
+function place(scene, obj, x, z, r, type, zone) {
+  obj.position.set(x, 0, z);
+  obj.rotation.y = Math.random() * Math.PI * 2;
+  obj.userData.zone = zone;
+  if (type) obj.userData.type = type;
+  scene.add(obj);
+  if (r) addBlocker(x, z, r, obj);
+  if (type) worldObjects.push(obj);
+  zoneProps.push(obj);
+  if (obj.userData.crown || obj.userData.phase) swayers.push(obj);
+}
+
+// Paths and fences are records with an id, so the player can remove or move
+// them. They are drawn as two instanced meshes, rebuilt when the list changes.
+const pathTiles = [];
+const fenceSegs = [];
+const sitePaths = [];
+let sitePropsMesh = [];
+
+export function addPathTile(x, z, rot, kind = 0, id = null) {
+  const rec = { id: id || `p${pathTiles.length}`, x, z, rot, kind, removed: false };
+  pathTiles.push(rec);
+  sitePaths.push(rec);
+  return rec;
+}
+
+// True when (x, z) sits on one of the farm trails.
+function nearPath(x, z) {
+  for (const p of sitePaths) {
+    if (p.removed) continue;
+    if (Math.abs(p.x - x) < 1.0 && Math.abs(p.z - z) < 1.0) return true;
+  }
+  return false;
+}
+
+export function addFenceSegment(x, z, rot, id = null) {
+  const rec = { id: id || `f${fenceSegs.length}`, x, z, rot, removed: false };
+  fenceSegs.push(rec);
+  return rec;
+}
+
+// Removes a trail tile or fence segment by id, returning whether it existed.
+export function removeSiteRecord(id) {
+  const rec = pathTiles.find((t) => t.id === id) || fenceSegs.find((f) => f.id === id);
+  if (!rec || rec.removed) return false;
+  rec.removed = true;
+  return true;
+}
+
+// The record of a tapped trail tile or fence part, or null. Rails carry two
+// entries per segment in their records, so the same lookup covers them.
+export function siteRecordAt(hit) {
+  const mesh = hit.obj;
+  if (!mesh || !mesh.userData.records || hit.instanceId === undefined) return null;
+  const rec = mesh.userData.records[hit.instanceId];
+  return rec && !rec.removed ? rec : null;
+}
+
+// The nearest trail or fence record, for a tap that lands near a mesh edge.
+export function nearestSiteRecord(x, z) {
+  let best = null;
+  let bestD = 1.4;
+  for (const list of [pathTiles, fenceSegs]) {
+    for (const rec of list) {
+      if (rec.removed) continue;
+      const d = Math.hypot(rec.x - x, rec.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = rec;
+      }
+    }
+  }
+  return best;
+}
+
+// Takes the nearest tree or stone out of the world, returning it or null.
+export function removePropNear(x, z, radius = 2.4) {
+  let best = null;
+  let bestD = radius;
+  for (const list of [treeData, stoneData]) {
+    for (const rec of list) {
+      if (rec.gone) continue;
+      const d = Math.hypot(rec.x - x, rec.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = rec;
+      }
+    }
+  }
+  if (best) hideProp(best);
+  return best;
+}
+
+// The ids of everything the player has taken away, for saving.
+export function removedSiteIds() {
+  return [...pathTiles, ...fenceSegs].filter((r) => r.removed).map((r) => r.id);
+}
+
+// Applies a saved list of removed ids before the props are drawn.
+export function applyRemovedSiteIds(ids) {
+  for (const id of ids || []) removeSiteRecord(id);
+}
+
+export function buildSiteProps(scene) {
+  // drop the previous meshes, if any, so a rebuild never doubles them
+  for (const m of sitePropsMesh) {
+    scene.remove(m);
+    m.dispose();
+  }
+  sitePropsMesh = [];
+
+  const paths = pathTiles.filter((t) => !t.removed);
+  if (paths.length) {
+    const geoPath = new THREE.BoxGeometry(1.7, 0.1, 1.45);
+    const mesh = new THREE.InstancedMesh(geoPath, mat('#ffffff'), paths.length);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.userData.type = 'ground';
+    // the records behind each instance, so a tap can find the tile it hit
+    mesh.userData.records = paths;
+    mesh.userData.siteKind = 'path';
+    const edgeGeo = new THREE.BoxGeometry(0.26, 0.14, 0.2);
+    const edges = new THREE.InstancedMesh(edgeGeo, mat('#a89e8e'), paths.length * 2);
+    edges.castShadow = false;
+    edges.receiveShadow = true;
+    const color = new THREE.Color();
+    paths.forEach((t, i) => {
+      // sit on the ground, not under it, so the trail stays visible at any zoom
+      const y = heightAt(t.x, t.z) + 0.09;
+      tmpQ.setFromAxisAngle(UP, t.rot);
+      tmpM.compose(tmpP.set(t.x, y, t.z), tmpQ, tmpS.set(1, 1, 1));
+      mesh.setMatrixAt(i, tmpM);
+      color.set(t.kind === 1 ? '#d8b98c' : '#cfae7e');
+      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.025);
+      mesh.setColorAt(i, color);
+      for (let k = 0; k < 2; k++) {
+        const side = k ? 1 : -1;
+        const ox = Math.sin(t.rot) * 0.78 * side;
+        const oz = Math.cos(t.rot) * 0.78 * side;
+        tmpM.compose(tmpP.set(t.x + ox, y + 0.03, t.z + oz), tmpQ, tmpS.set(1, 1, 1));
+        edges.setMatrixAt(i * 2 + k, tmpM);
+      }
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    edges.instanceMatrix.needsUpdate = true;
+    scene.add(mesh, edges);
+    sitePropsMesh.push(mesh, edges);
+  }
+
+  const fences = fenceSegs.filter((f) => !f.removed);
+  if (fences.length) {
+    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.7, 0.14), mat('#8b6239'), fences.length);
+    const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(1.55, 0.08, 0.06), mat('#a0703f'), fences.length * 2);
+    posts.castShadow = true;
+    rails.castShadow = true;
+    // a fence segment is one post plus two rails: each rail maps back to its segment
+    posts.userData.records = fences;
+    rails.userData.records = fences.flatMap((f) => [f, f]);
+    posts.userData.siteKind = 'fence';
+    rails.userData.siteKind = 'fence';
+    fences.forEach((s, i) => {
+      tmpQ.setFromAxisAngle(UP, s.rot);
+      tmpM.compose(tmpP.set(s.x, 0.35, s.z), tmpQ, tmpS.set(1, 1, 1));
+      posts.setMatrixAt(i, tmpM);
+      for (let k = 0; k < 2; k++) {
+        tmpM.compose(tmpP.set(s.x, k ? 0.5 : 0.28, s.z), tmpQ, tmpS.set(1, 1, 1));
+        rails.setMatrixAt(i * 2 + k, tmpM);
+      }
+    });
+    posts.instanceMatrix.needsUpdate = true;
+    rails.instanceMatrix.needsUpdate = true;
+    scene.add(posts, rails);
+    sitePropsMesh.push(posts, rails);
+  }
+}
+
+
+function makeTree() {
+  const pine = Math.random() < 0.5;
+  const color = Math.random() < 0.12 ? pick(AUTUMN) : pick(pine ? PINES : GREENS);
+  const kind = pine ? 'pine' : Math.random() < 0.25 ? 'birch' : 'round';
+  return createTree(kind, color, 0.8 + Math.random() * 0.5);
+}
+
+const KINDS = {
+  tree: { r: 0.55, type: 'tree', make: makeTree },
+  palm: { r: 0.6, type: 'tree', coast: 6, make: () => createPalm(0.8 + Math.random() * 0.4) },
+  stone: { r: 0.5, type: 'stone', make: createStone },
+  boulder: { r: 1.0, type: 'stone', make: createBoulder },
+  stump: { r: 0.35, make: createStump },
+  bush: { r: 0.5, make: () => createBush(pick(GREENS), 0.9 + Math.random() * 0.5) },
+  flowers: { r: 0, make: createFlowers },
+  tuft: { r: 0, make: createGrassTuft },
+  mushroom: { r: 0, make: createMushroom },
+  pebbles: { r: 0, make: createPebbles },
+  reeds: { r: 0, shore: true, make: createReeds },
+};
+
+function randomPoint(zone) {
+  if (!zone) return [rand(HALF - 2), rand(HALF - 2)];
+  const a = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(Math.random()) * zone.r;
+  return [zone.x + Math.cos(a) * r, zone.z + Math.sin(a) * r];
+}
+
+// Places up to count objects of a kind, anywhere on land or inside one zone.
+function scatter(scene, kind, count, { zone = null, tries = 10 } = {}) {
+  const k = KINDS[kind];
+  let placed = 0;
+  for (let n = 0; n < count * tries && placed < count; n++) {
+    const [x, z] = randomPoint(zone);
+    const dc = coastDist(x, z);
+    // Nothing with a trunk or a rock may stand on the beach or in the sea.
+    if (k.shore) {
+      if (dc > 2.0 || dc < 0.2) continue;
+    } else if (k.r > 0) {
+      if (dc < 5) continue;
+    } else if (dc < 3) {
+      continue;
+    }
+    if (k.coast && dc > k.coast) continue;
+    const zi = zoneIndexAt(x, z);
+    if (zi === 0 && inClearing(x, z)) continue;
+    if (k.r && !spaceFree(x, z, k.r)) continue;
+    if (kind === 'tree' || kind === 'stone') {
+      const rec = kind === 'tree' ? makeTreeRecord(x, z, zi) : makeStoneRecord(x, z, zi);
+      addBlocker(x, z, rec.r, rec);
+      worldObjects.push(rec);
+      zoneProps.push(rec);
+      (kind === 'tree' ? treeData : stoneData).push(rec);
+      placed++;
+      continue;
+    }
+    place(scene, k.make(), x, z, k.r, k.type, zi);
+    placed++;
+  }
+}
+
+function makeTreeRecord(x, z, zone) {
+  const pine = Math.random() < 0.5;
+  const kind = pine ? 'pine' : Math.random() < 0.25 ? 'birch' : 'round';
+  const color = Math.random() < 0.12 ? pick(AUTUMN) : pick(pine ? PINES : GREENS);
+  const rec = {
+    type: 'tree', kind, x, z, zone, r: 0.55, s: 0.8 + Math.random() * 0.5,
+    rot: Math.random() * Math.PI * 2, color, gone: false, parts: [],
+  };
+  rec.userData = rec;
+  return rec;
+}
+
+function makeStoneRecord(x, z, zone) {
+  const rec = {
+    type: 'stone', kind: 'stone', x, z, zone, r: 0.5, s: 0.7 + Math.random() * 0.5,
+    rot: Math.random() * Math.PI * 2, gone: false, parts: [],
+  };
+  rec.userData = rec;
+  return rec;
+}
+
+const tmpM = new THREE.Matrix4();
+const tmpQ = new THREE.Quaternion();
+const tmpP = new THREE.Vector3();
+const tmpS = new THREE.Vector3();
+
+function pushInstance(mesh, rec, px, py, pz, sx, sy, sz, rot, color) {
+  tmpQ.setFromAxisAngle(UP, rot);
+  tmpM.compose(tmpP.set(px, py, pz), tmpQ, tmpS.set(sx, sy, sz));
+  const index = mesh.count;
+  mesh.count += 1;
+  mesh.setMatrixAt(index, tmpM);
+  if (color) mesh.setColorAt(index, color);
+  mesh.userData.records[index] = rec;
+  rec.parts.push({ mesh, index, m: tmpM.clone() });
+}
+
+function layer(scene, geometry, color, records, castShadow, capacity) {
+  const mesh = new THREE.InstancedMesh(geometry, windMat(color), Math.max(1, capacity));
+  mesh.count = 0;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = false;
+  mesh.userData.type = records.length ? records[0].type : 'tree';
+  mesh.userData.records = [];
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  instanceMeshes.push(mesh);
+  return mesh;
+}
+
+// The whole forest and every stone in a handful of draw calls.
+function buildInstances(scene) {
+  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.14, 1, 5);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 6);
+  const blobGeo = new THREE.IcosahedronGeometry(1, 0);
+  const stoneGeo = new THREE.DodecahedronGeometry(0.45, 0);
+
+  const pineTier = layer(scene, coneGeo, '#ffffff', treeData, false, treeData.length * 3);
+  const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeData.length * 2);
+  const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeData.length);
+  const rocks = layer(scene, stoneGeo, '#9b9690', stoneData, false, stoneData.length);
+
+  const color = new THREE.Color();
+  for (const t of treeData) {
+    const s = t.s;
+    pushInstance(trunks, t, t.x, 0.5 * s, t.z, 0.7 * s, 1 * s, 0.7 * s, t.rot, null);
+    color.set(t.color);
+    if (t.kind === 'pine') {
+      [[1.0, 1.3, 1.0], [1.7, 1.05, 0.78], [2.3, 0.9, 0.55]].forEach(([y, h, r], i) => {
+        const c = i === 2 ? color.clone().offsetHSL(0, 0, 0.07) : color;
+        pushInstance(pineTier, t, t.x, y * s, t.z, r * s, h * s, r * s, t.rot, c);
+      });
+    } else if (t.kind === 'birch') {
+      color.set('#a7c84f');
+      pushInstance(leafBlob, t, t.x, 2.2 * s, t.z, 0.7 * s, 0.9 * s, 0.7 * s, t.rot, color);
+      pushInstance(leafBlob, t, t.x + 0.35 * s, 2.55 * s, t.z + 0.2 * s, 0.4 * s, 0.45 * s, 0.4 * s, t.rot, color);
+    } else {
+      pushInstance(leafBlob, t, t.x, 1.8 * s, t.z, 0.95 * s, 0.85 * s, 0.95 * s, t.rot, color);
+      const light = color.clone().offsetHSL(0, 0, 0.07);
+      pushInstance(leafBlob, t, t.x + 0.45 * s, 1.55 * s, t.z + 0.25 * s, 0.55 * s, 0.5 * s, 0.55 * s, t.rot, light);
+    }
+  }
+  for (const s of stoneData) {
+    pushInstance(rocks, s, s.x, 0.3 * s.s, s.z, s.s, s.s * 0.8, s.s, s.rot, null);
+  }
+
+  for (const mesh of instanceMeshes) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+export function instanceRecord(mesh, instanceId) {
+  return mesh.userData.records ? mesh.userData.records[instanceId] || null : null;
+}
+
+// Takes a tree or stone out of the world without touching the other instances.
+export function hideProp(rec) {
+  rec.gone = true;
+  for (const part of rec.parts) {
+    part.mesh.setMatrixAt(part.index, new THREE.Matrix4().makeScale(0, 0, 0));
+    part.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+export function showProp(rec) {
+  rec.gone = false;
+  for (const part of rec.parts) {
+    part.mesh.setMatrixAt(part.index, part.m);
+    part.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// Opens a zone: a cove becomes grass. Returns what stands there, to be cleared.
+export function openZone(scene, i) {
+  const zn = ZONES[i];
+  zn.open = true;
+  if (zn.kind === 'fill') {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(zn.r, 26).rotateX(-Math.PI / 2), mat('#8fb74a'));
+    disc.position.set(zn.x, 0.06, zn.z);
+    disc.receiveShadow = true;
+    disc.userData.type = 'ground';
+    scene.add(disc);
+  }
+  paintGround();
+  return zoneProps.filter((o) => o.userData.zone === i && !o.userData.gone);
+}
+
+// What the minimap needs.
+export function worldSnapshot() {
+  return {
+    zones: ZONES.map((z) => ({ x: z.x, z: z.z, r: z.r, open: z.open })),
+    trees: treeData.filter((t) => !t.gone).map((t) => ({ x: t.x, z: t.z })),
+    stones: stoneData.filter((s) => !s.gone).map((s) => ({ x: s.x, z: s.z })),
+    half: HALF,
+  };
+}
+
+export function buildWorld(scene) {
+  buildGround(scene);
+  buildWater(scene);
+
+  // Forest belt around the meadow: dense, so there is plenty to clear.
+  scatter(scene, 'tree', 760);
+  scatter(scene, 'palm', 16, { tries: 80 });
+  scatter(scene, 'stone', 40);
+  scatter(scene, 'boulder', 14);
+  scatter(scene, 'stump', 26);
+  scatter(scene, 'bush', 90);
+  scatter(scene, 'mushroom', 24);
+  scatter(scene, 'reeds', 26);
+
+  // Dense forest in each zone: clearing a closed zone is what opens it.
+  ZONES.forEach((zn) => {
+    if (zn.kind === 'fill' || zn.open) return;
+    const count = Math.round(zn.r * zn.r * 0.4);
+    scatter(scene, 'tree', count, { zone: zn, tries: 8 });
+    scatter(scene, 'bush', Math.round(count * 0.22), { zone: zn, tries: 6 });
+  });
+
+  // A sign at the heart of every closed zone; tapping it opens the map.
+  ZONES.forEach((zn, i) => {
+    if (zn.open) return;
+    // stand the sign on dry land, at the edge of the zone nearest the island
+    let sx = zn.x;
+    let sz = zn.z;
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const tx = zn.x + Math.cos(a) * zn.r * 0.55;
+      const tz = zn.z + Math.sin(a) * zn.r * 0.55;
+      if (coastDist(tx, tz) > 4) {
+        sx = tx;
+        sz = tz;
+        break;
+      }
+    }
+    place(scene, createZoneSign(), sx, sz, 0, 'zonesign', i);
+  });
+
+  buildInstances(scene);
+}
+
