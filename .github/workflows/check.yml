@@ -1,0 +1,19 @@
+name: Check
+
+# Runs on every push and pull request: a syntax error fails the build here,
+# before the game can break in the browser.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check every game module
+        run: node tools/check.js

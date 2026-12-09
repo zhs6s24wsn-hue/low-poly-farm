@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Тихая бухта — ферма</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": { "three": "./js/lib/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="float"></div>
+
+  <div id="splash" aria-hidden="true">
+    <div class="splash-sun"></div>
+    <div class="splash-title">Тихая бухта</div>
+    <div class="splash-sub">Ферма на солнечном острове</div>
+    <div class="splash-bar"><i></i></div>
+  </div>
+
+  <div id="hud">
+    <div class="stat"><span class="ico" data-icon="wood"></span><b id="v-wood">0</b></div>
+    <div class="stat"><span class="ico" data-icon="stone"></span><b id="v-stone">0</b></div>
+    <div class="stat"><span class="ico" data-icon="coin"></span><b id="v-coins">0</b></div>
+    <div class="stat"><span class="ico" data-icon="pop"></span><b id="v-pop">0/0</b></div>
+    <div class="stat"><span class="ico" data-icon="mood"></span><b id="v-mood">0</b></div>
+    <div class="stat"><span class="ico" data-icon="bolt"></span><b id="v-energy">0</b></div>
+    <div class="stat"><span class="ico" data-icon="clock"></span><b id="v-clock">00:00</b></div>
+  </div>
+
+  <div id="level" title="Уровень фермы">
+    <span class="lvl-num">Ур. <b id="lvl-num">1</b></span>
+    <span class="lvl-bar"><i id="lvl-fill"></i></span>
+  </div>
+  <div id="w-chip"></div>
+
+  <div id="quest">
+    <span class="q-ico" id="q-ico"></span>
+    <div class="q-body">
+      <div id="q-text"></div>
+      <div class="q-bar"><i id="q-fill"></i></div>
+    </div>
+    <span class="q-reward" id="q-reward"></span>
+  </div>
+
+  <div id="info" class="sheet" hidden>
+    <div class="sheet-head">
+      <b id="info-title"></b>
+      <span class="badge" id="info-badge" hidden></span>
+      <button class="x" data-close aria-label="Закрыть">✕</button>
+    </div>
+    <div class="sheet-body">
+      <div id="info-lines"></div>
+      <div id="info-actions"></div>
+    </div>
+  </div>
+
+  <div id="build-panel" class="sheet" hidden>
+    <div class="sheet-head"><b>Строительство</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div id="build-pick">
+      <div id="build-cats" class="chips"></div>
+      <div id="build-options"></div>
+    </div>
+    <div id="build-act" hidden>
+      <div id="build-act-name">Выбери место на карте</div>
+      <div class="build-actions">
+        <button id="b-cancel" class="go ghost">✕ Отмена</button>
+        <button id="b-rotate" class="go ghost">↻ Повернуть</button>
+        <button id="b-place" class="go">✓ Поставить</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="orders" class="sheet" hidden>
+    <div class="sheet-head"><b>Заказы</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div class="sheet-body"><div id="order-list"></div></div>
+  </div>
+
+  <div id="map" class="sheet" hidden>
+    <div class="sheet-head"><b>Карта острова</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div class="sheet-body">
+      <canvas id="minimap" width="300" height="300"></canvas>
+      <p class="muted small">Нажми на карту, чтобы перенести камеру.</p>
+      <div id="zone-list"></div>
+    </div>
+  </div>
+
+  <div id="farm" class="sheet" hidden>
+    <div class="sheet-head"><b>Ферма</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div class="sheet-body"><div id="farm-body"></div></div>
+  </div>
+
+  <div id="menu" class="sheet" hidden>
+    <div class="sheet-head"><b>Меню</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div class="sheet-body"><div id="menu-body"></div></div>
+  </div>
+
+  <div id="splash">
+    <div class="splash-art" aria-hidden="true">
+      <span class="sp-glow"></span>
+      <span class="sp-cloud c1"></span>
+      <span class="sp-cloud c2"></span>
+      <span class="sp-sea"></span>
+      <span class="sp-wave w1"></span>
+      <span class="sp-wave w2"></span>
+      <span class="sp-isle">
+        <span class="sp-sand"></span>
+        <span class="sp-tree t1"></span>
+        <span class="sp-tree t2"></span>
+        <span class="sp-tree t3"></span>
+        <span class="sp-tree t4"></span>
+        <span class="sp-tree t5"></span>
+        <span class="sp-barn"></span>
+        <span class="sp-house"></span>
+        <span class="sp-fire"></span>
+        <span class="sp-smoke s1"></span>
+        <span class="sp-smoke s2"></span>
+      </span>
+      <span class="sp-boat"></span>
+    </div>
+    <div class="splash-text">
+      <div class="splash-title">Тихая бухта</div>
+      <div class="splash-sub">уютная ферма на острове</div>
+    </div>
+    <div class="splash-bar"><i></i></div>
+    <div class="splash-note">готовим остров</div>
+  </div>
+
+  <div id="weather"></div>
+  <div id="toast"></div>
+  <div id="fatal" hidden></div>
+
+  <nav id="tabs">
+    <button data-tab="orders"><span class="ico tab" data-icon="orders"></span>Заказы</button>
+    <button data-tab="map"><span class="ico tab" data-icon="map"></span>Карта</button>
+    <button data-tab="build" id="tab-build" class="center"><span class="ico hero" data-icon="build"></span>Строить</button>
+    <button data-tab="farm"><span class="ico tab" data-icon="coop"></span>Ферма</button>
+    <button data-tab="menu"><span class="ico tab" data-icon="menu"></span>Меню</button>
+  </nav>
+
+  <script>
+    // A load failure must never leave the splash hanging: hide it and show why.
+    function showFatal(text) {
+      const splash = document.getElementById('splash');
+      if (splash) splash.remove();
+      const box = document.getElementById('fatal');
+      box.hidden = false;
+      box.textContent = text;
+    }
+    window.addEventListener('error', (e) => {
+      showFatal('Ошибка загрузки: ' + (e.message || e.type));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e.reason;
+      showFatal('Ошибка загрузки: ' + (r && r.message ? r.message : r));
+    });
+    // Whatever happens, the splash cannot stay forever.
+    setTimeout(() => {
+      const splash = document.getElementById('splash');
+      if (splash) {
+        splash.classList.add('hide');
+        setTimeout(() => splash.remove(), 700);
+      }
+    }, 4000);
+  </script>
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>

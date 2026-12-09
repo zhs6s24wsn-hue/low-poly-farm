@@ -1,0 +1,8 @@
+{
+  "name": "low-poly-farm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tools/check.js"
+  }
+}

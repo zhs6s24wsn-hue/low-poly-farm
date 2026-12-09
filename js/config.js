@@ -1,0 +1,383 @@
+// Game data: resources, crops, buildings with their levels, animals, recipes, quests.
+
+export const RES = {
+  wood: { name: 'дерево', icon: 'wood' },
+  stone: { name: 'камень', icon: 'stone' },
+  planks: { name: 'доски', icon: 'planks' },
+  cutStone: { name: 'тёсаный камень', icon: 'cutstone' },
+  wheat: { name: 'пшеница', icon: 'wheat' },
+  carrot: { name: 'морковь', icon: 'carrot' },
+  pumpkin: { name: 'тыква', icon: 'pumpkin' },
+  egg: { name: 'яйца', icon: 'egg' },
+  milk: { name: 'молоко', icon: 'milk' },
+  wool: { name: 'шерсть', icon: 'wool' },
+  corn: { name: 'кукуруза', icon: 'corn' },
+  honey: { name: 'мёд', icon: 'honey' },
+  cheese: { name: 'сыр', icon: 'cheese' },
+  cloth: { name: 'ткань', icon: 'cloth' },
+  fish: { name: 'рыба', icon: 'fish' },
+  flour: { name: 'мука', icon: 'flour' },
+  bread: { name: 'хлеб', icon: 'bread' },
+  furniture: { name: 'мебель', icon: 'furniture' },
+  coins: { name: 'монеты', icon: 'coin' },
+};
+
+// Everything except coins takes warehouse space.
+export const STORE_KEYS = Object.keys(RES).filter((k) => k !== 'coins');
+
+export const CROPS = {
+  wheat: { name: 'Пшеница', icon: 'wheat', leaf: '#cbb854', ripe: '#e6c25a', grow: 22 },
+  carrot: { name: 'Морковь', icon: 'carrot', leaf: '#7fb24a', ripe: '#f0922c', grow: 15 },
+  pumpkin: { name: 'Тыква', icon: 'pumpkin', leaf: '#6fae3c', ripe: '#ef8a2c', grow: 34 },
+  corn: { name: 'Кукуруза', icon: 'corn', leaf: '#8fbf4a', ripe: '#f2c33a', grow: 26 },
+};
+
+export const CATS = [
+  { id: 'farm', name: 'Фермерство' },
+  { id: 'animals', name: 'Животные' },
+  { id: 'craft', name: 'Производство' },
+  { id: 'home', name: 'Жильё' },
+  { id: 'decor', name: 'Декор' },
+  { id: 'yard', name: 'Участок' },
+];
+
+// Every building has up to three levels. levels[0] is the cost of building it;
+// levels[1] and levels[2] are the costs of the upgrades. Level effects are read
+// from the entry of the current level.
+export const BUILD = {
+  plot_wheat: {
+    cat: 'farm', name: 'Грядка пшеницы', icon: 'wheat', crop: 'wheat', r: 1.5, max: 10,
+    levels: [
+      { cost: { wood: 12 }, yield: 4, grow: 22 },
+      { cost: { wood: 20, coins: 15 }, yield: 6, grow: 19 },
+      { cost: { wood: 30, planks: 4, coins: 30 }, yield: 8, grow: 16 },
+    ],
+  },
+  plot_carrot: {
+    cat: 'farm', name: 'Грядка моркови', icon: 'carrot', crop: 'carrot', r: 1.5, max: 10,
+    levels: [
+      { cost: { wood: 10 }, yield: 3, grow: 15 },
+      { cost: { wood: 18, coins: 15 }, yield: 5, grow: 13 },
+      { cost: { wood: 28, planks: 4, coins: 30 }, yield: 7, grow: 11 },
+    ],
+  },
+  plot_pumpkin: {
+    cat: 'farm', name: 'Грядка тыквы', icon: 'pumpkin', crop: 'pumpkin', r: 1.5, max: 8,
+    levels: [
+      { cost: { wood: 16 }, yield: 2, grow: 34 },
+      { cost: { wood: 26, coins: 20 }, yield: 3, grow: 29 },
+      { cost: { wood: 36, planks: 6, coins: 40 }, yield: 4, grow: 24 },
+    ],
+  },
+  greenhouse: {
+    cat: 'farm', name: 'Теплица', icon: 'greenhouse', r: 2.0, max: 1,
+    levels: [
+      { cost: { wood: 80, planks: 10, coins: 40 }, bonus: 0.2 },
+      { cost: { planks: 20, coins: 80 }, bonus: 0.35 },
+      { cost: { planks: 30, cutStone: 10, coins: 150 }, bonus: 0.5 },
+    ],
+  },
+  coop: {
+    cat: 'animals', name: 'Курятник', icon: 'coop', r: 1.6, max: 2, animal: 'chicken',
+    levels: [
+      { cost: { wood: 40, coins: 20 }, cap: 3, time: 18 },
+      { cost: { wood: 60, planks: 8, coins: 50 }, cap: 4, time: 15 },
+      { cost: { planks: 12, coins: 90 }, cap: 6, time: 12 },
+    ],
+  },
+  pen: {
+    cat: 'animals', name: 'Загон', icon: 'pen', r: 1.8, max: 2, animal: 'sheep',
+    levels: [
+      { cost: { wood: 45, stone: 15 }, cap: 2, time: 26 },
+      { cost: { wood: 65, planks: 8, coins: 60 }, cap: 3, time: 22 },
+      { cost: { planks: 14, cutStone: 6, coins: 100 }, cap: 4, time: 18 },
+    ],
+  },
+  barn: {
+    cat: 'animals', name: 'Хлев', icon: 'barn', r: 2.0, max: 1, animal: 'cow',
+    levels: [
+      { cost: { wood: 70, stone: 30 }, cap: 1, time: 32 },
+      { cost: { wood: 100, planks: 14, coins: 90 }, cap: 2, time: 27 },
+      { cost: { planks: 24, cutStone: 12, coins: 160 }, cap: 3, time: 22 },
+    ],
+  },
+  sawmill: {
+    cat: 'craft', name: 'Лесопилка', icon: 'sawmill', r: 1.7, max: 1, craft: 'sawmill',
+    levels: [
+      { cost: { wood: 50, stone: 20 }, time: 18, out: 2 },
+      { cost: { wood: 80, planks: 10 }, time: 14, out: 3 },
+      { cost: { planks: 20, cutStone: 10, coins: 60 }, time: 10, out: 4 },
+    ],
+  },
+  quarry: {
+    cat: 'craft', name: 'Каменоломня', icon: 'quarry', r: 1.7, max: 1, craft: 'quarry',
+    levels: [
+      { cost: { wood: 55, stone: 25 }, time: 22, out: 2 },
+      { cost: { wood: 85, planks: 12 }, time: 17, out: 3 },
+      { cost: { planks: 22, cutStone: 12, coins: 70 }, time: 13, out: 4 },
+    ],
+  },
+  mill: {
+    cat: 'craft', name: 'Мельница', icon: 'mill', r: 1.7, max: 1, craft: 'mill',
+    levels: [
+      { cost: { wood: 60, stone: 20 }, time: 20, out: 2 },
+      { cost: { wood: 90, planks: 12, coins: 60 }, time: 16, out: 3 },
+      { cost: { planks: 24, cutStone: 8, coins: 110 }, time: 12, out: 4 },
+    ],
+  },
+  bakery: {
+    cat: 'craft', name: 'Пекарня', icon: 'bakery', r: 1.7, max: 1, craft: 'bakery',
+    levels: [
+      { cost: { wood: 70, stone: 25 }, time: 28, out: 2 },
+      { cost: { wood: 100, planks: 14, coins: 70 }, time: 23, out: 3 },
+      { cost: { planks: 26, cutStone: 10, coins: 120 }, time: 18, out: 4 },
+    ],
+  },
+  workshop: {
+    cat: 'craft', name: 'Мастерская', icon: 'workshop', r: 1.7, max: 1, craft: 'workshop',
+    levels: [
+      { cost: { wood: 80, planks: 10 }, time: 30, out: 1 },
+      { cost: { planks: 18, cutStone: 8, coins: 80 }, time: 25, out: 2 },
+      { cost: { planks: 30, cutStone: 16, coins: 140 }, time: 20, out: 3 },
+    ],
+  },
+  well: {
+    cat: 'farm', name: 'Колодец', icon: 'well', r: 1.2, max: 2, growth: true,
+    levels: [
+      { cost: { wood: 30, stone: 15 }, bonus: 0.15 },
+      { cost: { wood: 45, planks: 6, coins: 30 }, bonus: 0.25 },
+      { cost: { planks: 12, cutStone: 8, coins: 60 }, bonus: 0.35 },
+    ],
+  },
+  plot_corn: {
+    cat: 'farm', name: 'Грядка кукурузы', icon: 'corn', crop: 'corn', r: 1.5, max: 8,
+    levels: [
+      { cost: { wood: 14 }, yield: 3, grow: 26 },
+      { cost: { wood: 22, coins: 18 }, yield: 5, grow: 22 },
+      { cost: { wood: 32, planks: 5, coins: 35 }, yield: 7, grow: 18 },
+    ],
+  },
+  apiary: {
+    cat: 'animals', name: 'Пасека', icon: 'honey', r: 1.6, max: 2, craft: 'apiary',
+    levels: [
+      { cost: { wood: 50, coins: 30 }, time: 30, out: 1 },
+      { cost: { wood: 70, planks: 10, coins: 70 }, time: 24, out: 2 },
+      { cost: { planks: 16, coins: 120 }, time: 18, out: 3 },
+    ],
+  },
+  dairy: {
+    cat: 'craft', name: 'Сыроварня', icon: 'cheese', r: 1.8, max: 1, craft: 'dairy',
+    levels: [
+      { cost: { wood: 80, stone: 30 }, time: 28, out: 1 },
+      { cost: { wood: 110, planks: 14, coins: 90 }, time: 22, out: 2 },
+      { cost: { planks: 24, cutStone: 10, coins: 160 }, time: 17, out: 3 },
+    ],
+  },
+  weaver: {
+    cat: 'craft', name: 'Ткацкая', icon: 'cloth', r: 1.8, max: 1, craft: 'weaver',
+    levels: [
+      { cost: { wood: 85, stone: 25 }, time: 30, out: 1 },
+      { cost: { wood: 120, planks: 16, coins: 90 }, time: 24, out: 2 },
+      { cost: { planks: 26, cutStone: 8, coins: 170 }, time: 18, out: 3 },
+    ],
+  },
+  fishpier: {
+    cat: 'craft', name: 'Рыбацкий пирс', icon: 'fish', r: 2.2, max: 1, craft: 'fishpier',
+    levels: [
+      { cost: { wood: 70, coins: 40 }, time: 26, out: 2 },
+      { cost: { wood: 100, planks: 14, coins: 90 }, time: 20, out: 3 },
+      { cost: { planks: 24, coins: 160 }, time: 15, out: 4 },
+    ],
+  },
+  market: {
+    cat: 'craft', name: 'Рынок', icon: 'coin', r: 1.8, max: 1,
+    levels: [
+      { cost: { wood: 60, coins: 40 }, cut: 0.5 },
+      { cost: { wood: 90, planks: 12, coins: 90 }, cut: 0.6 },
+      { cost: { planks: 20, cutStone: 8, coins: 160 }, cut: 0.7 },
+    ],
+  },
+  storage: {
+    cat: 'craft', name: 'Склад', icon: 'storage', r: 1.7, max: 3,
+    levels: [
+      { cost: { wood: 45 }, cap: 150 },
+      { cost: { wood: 70, planks: 10 }, cap: 220 },
+      { cost: { planks: 20, coins: 60 }, cap: 300 },
+    ],
+  },
+  cottage: {
+    cat: 'home', name: 'Домик жителя', icon: 'cottage', r: 1.6, max: 3,
+    levels: [
+      { cost: { wood: 60, coins: 40 }, res: 1, mood: 2 },
+      { cost: { wood: 90, planks: 12, coins: 80 }, res: 2, mood: 3 },
+      { cost: { planks: 20, cutStone: 10, coins: 150 }, res: 3, mood: 4 },
+    ],
+  },
+  plaza: {
+    cat: 'home', name: 'Площадь', icon: 'plaza', r: 2.0, max: 1,
+    levels: [
+      { cost: { wood: 40, stone: 30 }, mood: 8 },
+      { cost: { stone: 50, cutStone: 10 }, mood: 12 },
+      { cost: { cutStone: 20, coins: 100 }, mood: 16 },
+    ],
+  },
+  path: { cat: 'decor', name: 'Тропинка', icon: 'trail', r: 0.7, max: 300, levels: [{ cost: { wood: 1 } }] },
+  fence: { cat: 'decor', name: 'Забор', icon: 'fence', r: 0.8, max: 200, levels: [{ cost: { wood: 2 } }] },
+  campfire: { cat: 'decor', name: 'Костёр', icon: 'campfire', r: 0.9, max: 3, levels: [{ cost: { wood: 12, stone: 4 } }] },
+  lantern: {
+    cat: 'decor', name: 'Фонарь', icon: 'lantern', r: 0.5, max: 20, light: true,    levels: [
+      { cost: { wood: 8, coins: 5 }, mood: 1 },
+      { cost: { wood: 12, planks: 2, coins: 12 }, mood: 2 },
+      { cost: { planks: 4, coins: 25 }, mood: 3 },
+    ],
+  },
+  flowerpot: {
+    cat: 'decor', name: 'Кашпо', icon: 'flowerpot', r: 0.5, max: 20,
+    levels: [
+      { cost: { wood: 5, coins: 3 }, mood: 1 },
+      { cost: { wood: 8, coins: 10 }, mood: 2 },
+      { cost: { planks: 3, coins: 20 }, mood: 3 },
+    ],
+  },
+  bench: {
+    cat: 'decor', name: 'Скамья', icon: 'bench', r: 0.7, max: 10,
+    levels: [
+      { cost: { wood: 10 }, mood: 1 },
+      { cost: { wood: 16, coins: 12 }, mood: 2 },
+      { cost: { planks: 4, coins: 24 }, mood: 3 },
+    ],
+  },
+  scarecrow: {
+    cat: 'decor', name: 'Пугало', icon: 'scarecrow', r: 0.6, max: 6,
+    levels: [
+      { cost: { wood: 12 }, mood: 1 },
+      { cost: { wood: 18, coins: 10 }, mood: 2 },
+      { cost: { planks: 4, coins: 20 }, mood: 3 },
+    ],
+  },
+  dock: {
+    cat: 'decor', name: 'Причал', icon: 'dock', r: 2.4, max: 1,
+    levels: [
+      { cost: { wood: 40, coins: 20 }, mood: 4 },
+      { cost: { wood: 60, planks: 10, coins: 40 }, mood: 6 },
+      { cost: { planks: 16, cutStone: 6, coins: 80 }, mood: 8 },
+    ],
+  },
+  haybale: {
+    cat: 'decor', name: 'Сноп', icon: 'haybale', r: 0.7, max: 12,
+    levels: [
+      { cost: { wood: 6 }, mood: 1 },
+      { cost: { wood: 10, coins: 8 }, mood: 2 },
+      { cost: { planks: 3, coins: 16 }, mood: 3 },
+    ],
+  },
+};
+
+export const ANIMALS = {
+  chicken: { name: 'Курица', icon: 'egg', product: 'egg', home: 'coop', cost: 25, amount: 2 },
+  sheep: { name: 'Овца', icon: 'wool', product: 'wool', home: 'pen', cost: 45, amount: 1 },
+  cow: { name: 'Корова', icon: 'milk', product: 'milk', home: 'barn', cost: 70, amount: 1 },
+};
+
+export const CRAFT = {
+  sawmill: { name: 'Лесопилка', icon: 'sawmill', verb: 'Пилить', inputs: { wood: 4 }, outputs: { planks: 1 } },
+  quarry: { name: 'Каменоломня', icon: 'quarry', verb: 'Тесать', inputs: { stone: 4 }, outputs: { cutStone: 1 } },
+  mill: { name: 'Мельница', icon: 'mill', verb: 'Молоть', inputs: { wheat: 4 }, outputs: { flour: 1 } },
+  bakery: { name: 'Пекарня', icon: 'bakery', verb: 'Печь', inputs: { flour: 3, egg: 2 }, outputs: { bread: 1 } },
+  workshop: { name: 'Мастерская', icon: 'workshop', verb: 'Собирать', inputs: { planks: 3, cutStone: 2 }, outputs: { furniture: 1 } },
+  apiary: { name: 'Пасека', icon: 'honey', verb: 'Собрать мёд', inputs: {}, outputs: { honey: 1 } },
+  dairy: { name: 'Сыроварня', icon: 'cheese', verb: 'Варить сыр', inputs: { milk: 3 }, outputs: { cheese: 1 } },
+  weaver: { name: 'Ткацкая', icon: 'cloth', verb: 'Ткать', inputs: { wool: 3 }, outputs: { cloth: 1 } },
+  fishpier: { name: 'Рыбацкий пирс', icon: 'fish', verb: 'Отправить лодку', inputs: { wheat: 2 }, outputs: { fish: 2 } },
+};
+
+// What one unit of a good is worth in coins when an order asks for it.
+export const ITEM_VALUE = {
+  wood: 1, stone: 2, planks: 4, cutStone: 5, wheat: 2, carrot: 2, pumpkin: 4, corn: 3,
+  egg: 5, milk: 6, wool: 5, honey: 8, cheese: 10, cloth: 11, fish: 7, flour: 7, bread: 10, furniture: 16,
+};
+
+export const HOUSE_NAMES = ['', 'Палатка', 'Две палатки', 'Домик', 'Большой дом'];
+export const HOUSE_COST = [null, { wood: 120 }, { wood: 250, stone: 80 }, { wood: 400, planks: 40, coins: 150 }];
+
+// The quest chain. Each quest shows its progress and pays coins and experience.
+const count = (s, prefix) => s.buildings.filter((b) => b.id.startsWith(prefix)).length;
+const countLevel = (s, prefix, level) => s.buildings.filter((b) => b.id.startsWith(prefix) && b.level >= level).length;
+
+export const QUESTS = [
+  { icon: 'wood', text: 'Расчисти 3 дерева', goal: 9, value: (s) => s.stats.wood, reward: { coins: 30, xp: 30 } },
+  { icon: 'carrot', text: 'Собери 6 моркови', goal: 6, value: (s) => s.stats.carrot, reward: { coins: 40, xp: 35 } },
+  { icon: 'build', text: 'Построй курятник', goal: 1, value: (s) => count(s, 'coop'), reward: { coins: 50, xp: 40 } },
+  { icon: 'egg', text: 'Собери 3 яйца', goal: 3, value: (s) => s.stats.egg, reward: { coins: 60, xp: 45 } },
+  { icon: 'pen', text: 'Построй загон для скота', goal: 1, value: (s) => count(s, 'pen'), reward: { coins: 70, xp: 50 } },
+  { icon: 'mill', text: 'Построй мельницу', goal: 1, value: (s) => count(s, 'mill'), reward: { coins: 80, xp: 55 } },
+  { icon: 'flour', text: 'Смели 2 муки', goal: 2, value: (s) => s.stats.flour, reward: { coins: 90, xp: 60 } },
+  { icon: 'orders', text: 'Сдай 2 заказа', goal: 2, value: (s) => s.stats.ordersDone, reward: { coins: 110, xp: 70 } },
+  { icon: 'lock', text: 'Расширь ферму: открой зону', goal: 1, value: (s) => s.zonesOpen - 1, reward: { coins: 130, xp: 80 } },
+  { icon: 'pop', text: 'Заведи 4 животных', goal: 4, value: (s) => s.animals.length, reward: { coins: 140, xp: 80 } },
+  { icon: 'sawmill', text: 'Построй лесопилку', goal: 1, value: (s) => count(s, 'sawmill'), reward: { coins: 150, xp: 90 } },
+  { icon: 'honey', text: 'Построй пасеку', goal: 1, value: (s) => count(s, 'apiary'), reward: { coins: 160, xp: 95 } },
+  { icon: 'cheese', text: 'Свари сыр', goal: 1, value: (s) => s.stats.cheese, reward: { coins: 180, xp: 100 } },
+  { icon: 'cloth', text: 'Сотки ткань', goal: 1, value: (s) => s.stats.cloth, reward: { coins: 190, xp: 110 } },
+  { icon: 'fish', text: 'Привези 2 рыбы', goal: 2, value: (s) => s.stats.fish, reward: { coins: 200, xp: 110 } },
+  { icon: 'build', text: 'Улучши дом до 3 уровня', goal: 1, value: (s) => (s.house >= 3 ? 1 : 0), reward: { coins: 220, xp: 120 } },
+  { icon: 'orders', text: 'Сдай 6 заказов', goal: 6, value: (s) => s.stats.ordersDone, reward: { coins: 260, xp: 140 } },
+  { icon: 'map', text: 'Открой 3 зоны острова', goal: 3, value: (s) => s.zonesOpen - 1, reward: { coins: 300, xp: 160 } },
+  { icon: 'build', text: 'Прокачай 3 постройки до 3 уровня', goal: 3, value: (s) => countLevel(s, '', 3), reward: { coins: 340, xp: 180 } },
+  { icon: 'mood', text: 'Подними счастье до 85', goal: 85, value: (s) => Math.round(s.mood), reward: { coins: 420, xp: 220 } },
+];
+
+// Farm level: experience needed for the next level. Deliberately slow.
+export function xpForLevel(level) {
+  return 200 + level * 180 + level * level * 120;
+}
+
+// The research tree, shown in the farm sheet. Three levels of each.
+export const RESEARCH = [
+  {
+    id: 'tools', name: 'Инструменты', icon: 'build', max: 3,
+    note: ['энергия на сбор −15%', 'энергия на сбор −30%', 'энергия на сбор −45%'],
+    costs: [
+      { coins: 150, planks: 8 },
+      { coins: 300, planks: 18, cutStone: 6 },
+      { coins: 600, planks: 30, cutStone: 14 },
+    ],
+  },
+  {
+    id: 'barn', name: 'Амбар', icon: 'storage', max: 3,
+    note: ['склад +150', 'склад +300', 'склад +500'],
+    costs: [
+      { coins: 180, wood: 120 },
+      { coins: 360, planks: 20 },
+      { coins: 700, planks: 36, cutStone: 12 },
+    ],
+  },
+  {
+    id: 'seeds', name: 'Селекция семян', icon: 'wheat', max: 3,
+    note: ['урожай +8%', 'урожай +16%', 'урожай +25%'],
+    costs: [
+      { coins: 160, wheat: 20 },
+      { coins: 340, carrot: 30 },
+      { coins: 680, pumpkin: 24 },
+    ],
+  },
+];
+
+// How much the warehouse holds before research and storage upgrades.
+export const BARN_CAP = [150, 300, 500];
+
+// Which farm level opens each blueprint.
+export const UNLOCK = {
+  plot_wheat: 1, plot_carrot: 1, well: 1, storage: 1, sawmill: 1,
+  coop: 1, cottage: 1, dock: 1, lantern: 1, flowerpot: 1, bench: 1, scarecrow: 1, haybale: 1,
+  plot_pumpkin: 2, plot_corn: 2, pen: 2, quarry: 2, market: 1,
+  mill: 3, apiary: 3, fishpier: 3, plaza: 3,
+  bakery: 4, workshop: 4, dairy: 4, weaver: 4, barn: 4,
+};
+
+export const WORK_ROLES = {
+  farmer: { name: 'Фермер', icon: 'carrot', building: 'plot', cost: { coins: 80 } },
+  lumberjack: { name: 'Лесоруб', icon: 'wood', building: 'sawmill', cost: { coins: 100 } },
+  miner: { name: 'Шахтёр', icon: 'stone', building: 'quarry', cost: { coins: 120 } },
+  baker: { name: 'Пекарь', icon: 'bread', building: 'bakery', cost: { coins: 140 } },
+};
