@@ -2675,9 +2675,10 @@ function loadSave() {
   if (Array.isArray(s.removedDecor)) state.removedDecor = s.removedDecor;
   state.gift = Boolean(s.gift);
   // The player's own season wins over the calendar; an old save has none and the
-  // real month decides it.
-  const chosen = SEASONS.findIndex((s) => s.id === (s.settings && s.settings.season));
-  state.season = chosen >= 0 ? chosen : realSeason();
+  // real month decides it. The season object must not shadow the save itself,
+  // or the choice would be lost on every reload.
+  const wanted = SEASONS.findIndex((one) => one.id === (s.settings && s.settings.season));
+  state.season = wanted >= 0 ? wanted : realSeason();
   state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
   state.tutorial = typeof s.tutorial === 'number' ? s.tutorial : 0;
   state.lastBonus = typeof s.lastBonus === 'string' ? s.lastBonus : '';
@@ -2806,16 +2807,21 @@ function guideData() {
   };
 }
 
-// The season can be chosen in the menu: it applies at once, no reload.
+// The season can be chosen in the menu: it applies at once, no reload. A tap on
+// the season the farm already keeps still repaints it, so a snow that a save
+// carried over never leaves a summer island under a winter picture.
 function setSeason(index) {
   const season = SEASONS[index];
-  if (!season || state.season === index) return;
+  if (!season) return;
   state.season = index;
   state.settings.season = season.id;
-  applySeason(season.id);
   document.body.dataset.season = season.id;
+  // the weather of the new season comes first, so its air and its snow are
+  // settled before the island is repainted in the season's colours
   applyWeather(weatherPick());
+  applySeason(season.id);
   refreshWeatherChip();
+  updateSnowCaps();
   ui.toast(`${season.icon} ${season.name}: остров переменился`);
   sfx('level');
   renderMenuSheet();
