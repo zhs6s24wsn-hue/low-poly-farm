@@ -575,8 +575,9 @@ function openBuilding(b) {
       onClick: () => craftAction(b),
     });
   } else if (b.id === 'cottage') {
-    lines.push(['Жители', `${state.workers.length} нанято`]);
-    lines.push(['Смысл', 'работник сам собирает урожай и запускает производство']);
+    lines.push(['Жители', `${state.workers.length} нанято из ${countKind('cottage') + 1}`]);
+    lines.push(['Работа', 'сам собирает урожай, забирает готовое и запускает производство']);
+    lines.push(['Статус', 'если не хватает товаров, житель ждёт: над постройкой виден ⏳']);
     for (const role of Object.keys(WORK_ROLES)) {
       actions.push({
         label: `Нанять: ${WORK_ROLES[role].name} — ${costText(WORK_ROLES[role].cost)}`,
@@ -1180,34 +1181,47 @@ function hire(role) {
   save();
 }
 
-// Workers run their building every few seconds, without clicks.
+// Workers run their building once a second, without clicks. One lookup table per
+// tick keeps the loop small, and a worker without goods waits instead of stopping.
 let workerAcc = 0;
 function workerTick(dt) {
   workerAcc += dt;
-  if (workerAcc < 4) return;
+  if (workerAcc < 1) return;
   workerAcc = 0;
+  const byUuid = new Map();
+  for (const b of state.buildings) byUuid.set(b.mesh.uuid, b);
   const speed = happyFactor();
   for (const w of state.workers) {
+    w.idle = '';
     if (!w.building) continue;
-    const b = state.buildings.find((x) => x.mesh.uuid === w.building);
+    const b = byUuid.get(w.building);
     if (!b) continue;
     if (b.def.crop && b.data.progress >= 1) {
       const crop = CROPS[b.def.crop];
-      addRes(b.def.crop, Math.round(levelDef(b).yield * yieldFactor()));
-      state.stats[b.def.crop] += 1;
+      gain(b.def.crop, Math.round(levelDef(b).yield * yieldFactor()), new THREE.Vector3(b.x, 1, b.z));
       b.data.progress = 0;
       M.setPlotProgress(b.mesh, 0, crop.leaf, crop.ripe);
       continue;
     }
-    if (b.data.craft && !b.data.craft.busy && !b.data.craft.ready) {
-      const recipe = CRAFT[b.id];
-      if (!recipe || !canAfford(recipe.inputs)) continue;
-      spend(recipe.inputs);
-      b.data.craft.busy = true;
+    const recipe = CRAFT[b.id];
+    if (!recipe) { w.idle = 'rest'; continue; }
+    // finished goods go to the barn by themselves
+    if (b.data.craft.ready) {
+      const out = Object.keys(recipe.outputs)[0];
+      gain(out, levelDef(b).out, new THREE.Vector3(b.x, 1, b.z));
       b.data.craft.ready = false;
-      b.data.craft.t = 0;
-      b.data.craft.total = levelDef(b).time / speed;
+      continue;
     }
+    if (b.data.craft.busy) continue;
+    if (!canAfford(recipe.inputs)) {
+      w.idle = 'wait';
+      continue;
+    }
+    spend(recipe.inputs);
+    b.data.craft.busy = true;
+    b.data.craft.ready = false;
+    b.data.craft.t = 0;
+    b.data.craft.total = levelDef(b).time / speed;
   }
 }
 
@@ -1462,7 +1476,10 @@ function renderFarmSheet() {
           index,
           icon: role.icon,
           name: `${w.name} · ${role.name.toLowerCase()}`,
-          note: job ? `работает: ${job.def.name}` : 'без дела',
+          note: job
+            ? w.idle === 'wait' ? `ждёт товары: ${job.def.name}`
+              : `работает: ${job.def.name}`
+            : 'без дела',
           action: job ? 'Снять' : 'Назначить',
           disabled: !job && !state.buildings.some((b) => b.id.startsWith(role.building)),
         };
@@ -2307,12 +2324,9 @@ function keepOutOfPlots(mesh) {
 const infoEl = document.getElementById('info');
 
 function updateBadges() {
-  // While the view eases after a pan, zoom or turn, the labels wait: a label
-  // that is re-projected every half tile reads as a shaking one.
-  const settled = target.distanceToSquared(goal) < 0.0004
-    && Math.abs(yawGoal - camYaw) < 0.001
-    && Math.abs(pitchGoal - camPitch) < 0.001;
-  const hidden = Boolean(ui.currentSheet()) || !infoEl.hidden || !settled;
+  // The labels follow the map in the very same frame as the camera, with
+  // subpixel positions: no timer, no lag and no rounding to whole pixels.
+  const hidden = Boolean(ui.currentSheet()) || !infoEl.hidden;
   if (hidden) {
     // nothing of the map is visible: no label has to be placed at all
     for (const el of badges.values()) el.style.display = 'none';
@@ -2339,6 +2353,13 @@ function updateBadges() {
     } else if (b.def.crop && b.data.progress >= 1) {
       icon = CROPS[b.def.crop].icon;
       ready = true;
+    } else {
+      // a farmhand who cannot work shows it over his building: waiting or rest
+      const w = state.workers.find((x) => x.building === b.mesh.uuid);
+      if (w && w.idle) {
+        icon = 'bolt';
+        text = w.idle === 'rest' ? '💤' : '⏳';
+      }
     }
     const el = badges.get(b);
     if (!icon) {
@@ -2363,12 +2384,8 @@ function updateBadges() {
       continue;
     }
     if (node.style.display === 'none') node.style.display = 'flex';
-    // Write the transform only when it really moved, so it never jitters.
-    if (Math.abs(p.x - (node._x || 0)) > 0.4 || Math.abs(p.y - (node._y || 0)) > 0.4) {
-      node._x = p.x;
-      node._y = p.y;
-      node.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
-    }
+    // Write the transform every frame in subpixel precision, on the GPU layer.
+    node.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -100%)`;
   }
 
   // Animals speak before the player looks into the building: a feed icon while
@@ -2397,7 +2414,7 @@ function updateBadges() {
       continue;
     }
     node.style.display = 'flex';
-    node.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+    node.style.transform = `translate3d(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px, 0) translate(-50%, -100%)`;
   }
 }
 
@@ -3318,13 +3335,6 @@ function frame() {
   updateVillagers(dt, gameTime);
   updateGhost();
   if (ui.currentSheet() === 'build' && buildCat !== 'yard') markerUnderCrosshair();
-  // Progress labels are read by the eye, not by the frame budget: 20 times a
-  // second is smooth, and it is a fifth of the picks.
-  badgeTimer += dt;
-  if (badgeTimer > 0.05) {
-    badgeTimer = 0;
-    updateBadges();
-  }
   for (const an of announcers) {
     if (an.kind === 'fire') M.updateCampfire(an.mesh, gameTime, dt, 0.25 + night);
   }
@@ -3364,6 +3374,8 @@ function frame() {
     }
   }
   placeCamera();
+  // The world labels are placed right after the camera, in the same frame.
+  updateBadges();
   renderer.render(scene, camera);
 
   if (uiTimer > 0.5) {

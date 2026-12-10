@@ -3244,3 +3244,14 @@ body.maint #tutor {
   font-weight: 600;
   color: #a08a70;
 }
+
+
+/* Иконки над объектами не «догоняют» карту: позиция пишется каждый кадр */
+.badge3d {
+  transition: none !important;
+  will-change: transform;
+}
+
+#float {
+  contain: layout style;
+}
