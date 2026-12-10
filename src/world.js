@@ -181,6 +181,30 @@ function pathCover(x, z) {
   return best;
 }
 
+// Smooth value noise: the snow lies in irregular regions, never in a checkerboard.
+function noise2(x, z) {
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const xf = x - xi;
+  const zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = zf * zf * (3 - 2 * zf);
+  const a = hash(xi, zi);
+  const b = hash(xi + 1, zi);
+  const c = hash(xi, zi + 1);
+  const d = hash(xi + 1, zi + 1);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+
+// How deep the snow lies here: 0 is green grass, 1 is a full white cover. Three
+// sizes of region are mixed, so one meadow is buried, the next only dusted.
+function snowCover(x, z) {
+  const n = 0.6 * noise2(x * 0.14, z * 0.14)
+    + 0.28 * noise2(x * 0.34 + 7.3, z * 0.34 + 2.1)
+    + 0.12 * noise2(x * 0.78 + 3.1, z * 0.78 + 5.7);
+  return Math.min(1, Math.max(0, (n - 0.44) / 0.16));
+}
+
 function colorAt(cx, cz, c) {
   const s = look();
   const zi = zoneIndexAt(cx, cz);
@@ -203,24 +227,35 @@ function colorAt(cx, cz, c) {
   if (cover > 0.01) {
     c.lerp(mixA.set(s === 'winter' ? '#c3a97e' : '#c2a273'), cover * cover);
   }
-  // In winter the snow lies in small, crisp patches, so green grass shows between
+  // In winter the snow lies in regions of its own depth: thick white in one
+  // meadow, a light dusting in the next, and the grass shows where it is thin.
   if (s === 'winter') {
-    const patch = Math.sin(cx * 0.9 + cz * 0.55 + 1.7) * Math.sin(cx * 0.62 - cz * 0.78 + 0.6);
-    const snow = Math.min(1, Math.max(0, (patch - 0.22) / 0.4));
-    c.lerp(mixB.set('#f2f7f4'), snow);
+    const snow = snowCover(cx, cz);
+    c.lerp(mixB.set('#f7fbfc'), Math.pow(snow, 0.85));
+    // a cool blue shade in the deep snow, so drifts read as cold volume
+    if (snow > 0.4) c.offsetHSL(0.54, 0.06, -0.035 * (snow - 0.4));
   }
   return c;
 }
 
 // Colours every vertex: shared vertices blend, so the meadow reads smoothly.
-function paintGround() {
+// With relief, deep snow also lifts the ground a little, so it reads as a drift.
+function paintGround(relief = false) {
   const pos = groundGeo.attributes.position;
   const colors = groundGeo.attributes.color;
   const c = new THREE.Color();
+  const drifting = relief && season === 'winter';
   for (let i = 0; i < pos.count; i++) {
-    colorAt(pos.getX(i), pos.getZ(i), c);
-    const v = 0.96 + 0.07 * hash(pos.getX(i) * 1.7, pos.getZ(i) * 1.9);
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    colorAt(x, z, c);
+    const v = 0.96 + 0.07 * hash(x * 1.7, z * 1.9);
     colors.setXYZ(i, c.r * v, c.g * v, c.b * v);
+    if (relief) pos.setY(i, heightAt(x, z) + (drifting ? 0.24 * snowCover(x, z) : 0));
+  }
+  if (relief) {
+    pos.needsUpdate = true;
+    groundGeo.computeVertexNormals();
   }
   colors.needsUpdate = true;
 }
@@ -691,7 +726,7 @@ export function setSnow(on) {
 
 function paintSeason() {
   const s = look();
-  if (groundGeo) paintGround();
+  if (groundGeo) paintGround(true);
   const crowns = SEASON_CROWNS[s];
   for (const t of treeData) {
     const list = t.kind === 'pine' ? crowns.pine : crowns.leaf;
