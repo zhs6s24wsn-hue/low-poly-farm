@@ -2948,3 +2948,36 @@ body[data-weather="rain"]::before {
   background-size: auto, 34px 44px;
   animation: snow-fall 12s linear infinite;
 }
+
+
+/* Winter also cools the development map: it is the same island, so it cannot   */
+/* stay bright summer green while the farm outside is under snow.               */
+body[data-season="winter"] #minimap {
+  filter: saturate(0.28) brightness(1.06);
+}
+
+/* The painted splash gets the same cold air: its own layer carries the filter, */
+/* so the live card over it keeps its warm cream and brown text.               */
+#splash .splash-stage {
+  background: none;
+}
+
+#splash .splash-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url(../assets/splash.jpg) center / 100% 100% no-repeat;
+  z-index: 0;
+}
+
+#splash[data-season="winter"] .splash-stage::before {
+  filter: saturate(0.4) brightness(1.04) contrast(0.96) hue-rotate(-8deg);
+}
+
+#splash[data-season="autumn"] .splash-stage::before {
+  filter: saturate(1.1) hue-rotate(-10deg);
+}
+
+#splash[data-season="spring"] .splash-stage::before {
+  filter: saturate(1.05) hue-rotate(4deg);
+}

@@ -1242,7 +1242,8 @@ function refreshWeatherChip() {
     return;
   }
   const w = WEATHER[kind] || WEATHER.clear;
-  ui.setWeather({ icon: w.icon, name: `${w.name} · ${night ? 'Ночь' : s.name}` });
+  // the season stays in the chip at night too, so winter never disappears
+  ui.setWeather({ icon: w.icon, name: `${w.name} · ${s.name}` });
 }
 
 // The weather everywhere it shows: the chip, the snow cover and the falling sky.
@@ -2267,12 +2268,18 @@ const snowCaps = new Map();
 // building (its roof), never from a mast or smoke above it, so it lies on the
 // tiles instead of floating in the air.
 function snowCapFor(mesh) {
+  const whole = new THREE.Box3().setFromObject(mesh);
+  const span = new THREE.Vector3();
+  whole.getSize(span);
+  // roofs live in the upper half of a building, the stone footing does not
+  const cut = whole.min.y + span.y * 0.55;
   const box = new THREE.Box3();
   const size = new THREE.Vector3();
   let widest = null;
   mesh.traverse((o) => {
     if (!o.isMesh) return;
     box.setFromObject(o);
+    if (box.max.y < cut) return;
     box.getSize(size);
     const area = size.x * size.z;
     if (!widest || area > widest.area) {
