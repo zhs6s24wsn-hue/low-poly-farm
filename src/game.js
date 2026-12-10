@@ -353,7 +353,8 @@ function addBuilding(id, x, z, saved) {
 function canPlaceAt(x, z) {
   const def = BUILD[buildKind];
   if (countKind(buildKind) >= def.max) return false;
-  if (!canAfford(earlyCost(def.levels[0].cost, UNLOCK[buildKind])) return false;
+  const cost = earlyCost(def.levels[0].cost, UNLOCK[buildKind]);
+  if (!canAfford(cost)) return false;
   return canBuild(x, z, def.r);
 }
 
