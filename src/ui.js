@@ -67,6 +67,7 @@ export function toast(msg) {
 
 const SHEETS = {
   build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu', tasks: 'tasks',
+  guide: 'guide',
 };
 
 // A closing panel slides away for a moment before it is hidden, so switching
@@ -163,6 +164,37 @@ export function renderTasks(rows, onClaim) {
     box.appendChild(el);
   });
   if (!rows.length) box.innerHTML = '<p class="muted">Заданий на сегодня нет</p>';
+}
+
+// Справочник: культуры, животные и рецепты, без подсказок поверх поля.
+export function renderGuide(data) {
+  const box = $('guide-body');
+  const scroll = box.closest('.sheet-body');
+  const top = scroll ? scroll.scrollTop : 0;
+  box.innerHTML = '';
+
+  const group = (title, list) => {
+    const h = document.createElement('div');
+    h.className = 'group-head';
+    h.textContent = title;
+    box.appendChild(h);
+    for (const r of list) {
+      const right = r.open ? '' : '<span class="guide-lock">рано</span>';
+      const el = rowEl(r.icon, r.name, r.note, right);
+      if (!r.open) el.classList.add('locked-row');
+      box.appendChild(el);
+    }
+  };
+
+  const notes = data.notes || [];
+  if (notes.length) {
+    box.insertAdjacentHTML('beforeend',
+      `<p class="muted small">${notes.join(' · ')}</p>`);
+  }
+  group('Культуры и сбор', data.crops);
+  group('Животные и продукция', data.animals);
+  group('Переработка и рецепты', data.craft);
+  if (scroll) scroll.scrollTop = top;
 }
 
 export function renderOrders(rows, onFulfill) {
@@ -433,6 +465,7 @@ export function renderMenu(data, h) {
   head('Настройки');
   toggle('mood', 'Звук', data.settings.sound, h.onSound);
   toggle('clock', 'Смена дня и ночи', data.settings.night, h.onNight);
+  toggle('bolt', 'Виброотклик', data.settings.haptics !== false, h.onHaptics);
 
   const quality = document.createElement('div');
   quality.className = 'quality';
@@ -467,6 +500,9 @@ export function renderMenu(data, h) {
     seasonRow.appendChild(b);
   });
   box.appendChild(seasonRow);
+
+  // Справочник живёт здесь, в меню, а не отдельной панелью над картой.
+  box.appendChild(goButton('Справочник: товары и рецепты', h.onGuide, { wide: true }));
 
   head('Сохранение');
   box.appendChild(goButton('Сохранить игру', h.onSave, { wide: true }));

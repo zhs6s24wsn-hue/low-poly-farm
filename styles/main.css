@@ -3255,3 +3255,15 @@ body.maint #tutor {
 #float {
   contain: layout style;
 }
+
+
+/* Справочник: строки, которые откроются с уровнем, приглушены */
+.locked-row {
+  opacity: 0.62;
+}
+
+.guide-lock {
+  font-size: 11px;
+  font-weight: 700;
+  color: #a08a70;
+}

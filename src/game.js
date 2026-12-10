@@ -15,6 +15,7 @@ import * as ui from './ui.js';
 import { fillIcons, ICONS } from './icons.js';
 import { initFx, floatText, burst, updateFx, project } from './fx.js';
 import { sfx, setSound, startMusic, tickMusic } from './audio.js';
+import { setHaptics, triggerHaptic } from './haptics.js';
 import { initTelegram } from './telegram.js';
 
 const SAVE_KEY = 'tikha-bukhta-v4';
@@ -66,7 +67,7 @@ function freshState() {
     marketHotTimer: 150,
     weather: { kind: 'clear', t: 70 },
     eventTimer: 150,
-    settings: { sound: true, night: true, quality: 'auto', season: null },
+    settings: { sound: true, night: true, quality: 'auto', season: null, haptics: true },
     tutorial: 0,
     lastBonus: '',
     lastActiveAt: 0,
@@ -291,6 +292,7 @@ function addXp(n, pos) {
     state.energy = maxEnergy();
     ui.toast(`Уровень фермы ${state.level}! +${coins} монет`);
     sfx('level');
+    triggerHaptic('medium');
     floatText(pos || new THREE.Vector3(-5, 2, -1), `Уровень ${state.level}!`, '#ffe9a8');
     next = xpForLevel(state.level);
   }
@@ -429,7 +431,7 @@ spawnGulls(); // a lived-in home brings a cat and a dog with it
   tutorAdvance(0);
   ui.toast(`${def.name} готов`);
   sfx('build');
-  // Back to choosing: the marker leaves the new building, so the next spot can be picked.
+  triggerHaptic('light');
   pickedOption = false;
   hasMarker = false;
   if (marker) marker.visible = false;
@@ -724,6 +726,7 @@ function harvestPlot(b) {
   addXp(XP.harvest, new THREE.Vector3(b.x, 1.2, b.z));
   tutorAdvance(1);
   sfx('harvest');
+  triggerHaptic('light');
   ui.closeInfo();
   render();
   save();
@@ -817,7 +820,10 @@ function collectAnimal(a, quiet) {
   bumpDaily(ANIMALS[a.kind].product);
   tutorAdvance(2);
   addXp(XP.product);
-  if (!quiet) sfx('coin');
+  if (!quiet) {
+    sfx('coin');
+    triggerHaptic('light');
+  }
   render();
   save();
 }
@@ -881,8 +887,24 @@ function fulfill(i) {
   const order = state.orders[i];
   if (!canFulfillOrder(order.items)) {
     sfx('error');
+    triggerHaptic('light');
     const miss = Object.entries(order.items).find(([k, n]) => (state.res[k] || 0) < n);
-    return ui.toast(`Недостаточно ресурсов: ${RES[miss[0]].name}`);
+    const name = RES[miss[0]].name;
+    ui.openInfo({
+      title: 'Не хватает товаров',
+      lines: [
+        ['Нужно', `${miss[1]} ${name}`],
+        ['Есть', `${state.res[miss[0]] || 0} ${name}`],
+      ],
+      actions: [{
+        label: 'Открыть справочник',
+        onClick: () => {
+          ui.closeInfo();
+          openGuide();
+        },
+      }],
+    });
+    return;
   }
   spend(order.items);
   state.res.coins += order.reward;
@@ -895,6 +917,7 @@ function fulfill(i) {
   addXp(Math.min(50, 15 + Math.round(order.reward / 10)));
   ui.toast(`${order.who} доволен: +${order.reward} монет`);
   sfx('coin');
+  triggerHaptic('medium');
   render();
   save();
 }
@@ -1551,6 +1574,18 @@ function renderMenuSheet() {
         state.minutes = state.settings.night ? 8 * 60 + 25 : 12 * 60;
         sfx('click');
         renderMenuSheet();
+      },
+      onHaptics: () => {
+        state.settings.haptics = !(state.settings.haptics !== false);
+        setHaptics(state.settings.haptics);
+        triggerHaptic('light');
+        sfx('click');
+        renderMenuSheet();
+        save();
+      },
+      onGuide: () => {
+        openGuide();
+        sfx('click');
       },
       onQuality: (quality) => {
         state.settings.quality = quality;
@@ -2648,6 +2683,7 @@ function loadSave() {
   applyWeather(state.weather.kind);
   Object.assign(state.settings, s.settings || {});
   setSound(state.settings.sound);
+  setHaptics(state.settings.haptics !== false);
   applyQuality();
 
   (s.zones || []).forEach((open, i) => {
@@ -2733,6 +2769,36 @@ function claimDaily(index) {
 
 function renderTasksSheet() {
   ui.renderTasks(dailyTasks(), claimDaily);
+}
+
+// Справочник открывается из меню, а не отдельной панелью над картой.
+function openGuide() {
+  ui.showSheet('guide');
+  renderGuideSheet();
+}
+
+function renderGuideSheet() {
+  ui.renderGuide({
+    notes: ['«рано» — откроется с уровнем фермы'],
+    crops: Object.entries(CROPS).map(([id, c]) => ({
+      icon: c.icon,
+      name: c.name,
+      note: `растёт ${c.grow} с · ${BUILD[`plot_${id}`] ? BUILD[`plot_${id}`].name : 'грядка'}`,
+      open: true,
+    })),
+    animals: Object.entries(ANIMALS).map(([id, a]) => ({
+      icon: a.icon,
+      name: a.name,
+      note: `корм: пшеница → ${RES[a.product].name} · ${BUILD[a.home].name} · ${a.level} ур.`,
+      open: state.level >= a.level,
+    })),
+    craft: Object.entries(CRAFT).map(([id, r]) => ({
+      icon: r.icon,
+      name: r.name,
+      note: `${Object.entries(r.inputs).map(([k, n]) => `${n} ${RES[k].name}`).join(' + ')} → ${Object.entries(r.outputs).map(([k, n]) => `${n} ${RES[k].name}`).join(', ')}`,
+      open: (UNLOCK[id] || 1) <= state.level,
+    })),
+  });
 }
 
 // The season can be chosen in the menu: it applies at once, no reload.
@@ -3061,7 +3127,7 @@ applyWeather(state.weather.kind);
 await loadingStep(0.85, 'Оживляем ферму…');
 fillIcons();
 setSound(state.settings.sound);
-// A browser only lets audio start on a gesture: the first touch begins the theme.
+setHaptics(state.settings.haptics !== false);
 window.addEventListener('pointerdown', () => startMusic(), { once: true });
 applyQuality();
 window.addEventListener('resize', resize);
