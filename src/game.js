@@ -161,6 +161,18 @@ const DUSK_SUN = new THREE.Color('#ffb98a');
 // The sky light's bounce: warm by day, cool and dim at night.
 const DAY_GROUND = new THREE.Color('#8f8a52');
 const NIGHT_GROUND = new THREE.Color('#3f4a48');
+// A season lays its own bounce on the ground: grass in spring, straw in autumn,
+// snow in winter, so the same light never makes the island look the same.
+const SEASON_BOUNCE = {
+  spring: new THREE.Color('#93ac60'),
+  summer: DAY_GROUND,
+  autumn: new THREE.Color('#a3864a'),
+  winter: new THREE.Color('#c8d4d0'),
+};
+// The hemisphere light's own colours: what comes from the sky and from the sun.
+const DAY_LIGHT = new THREE.Color('#eef5ff');
+const NIGHT_LIGHT = new THREE.Color('#6f7fa0');
+const DUSK_LIGHT = new THREE.Color('#ffd9b0');
 // Each season lays its own thin wash over the sky.
 const SEASON_SKY = {
   spring: new THREE.Color('#a4e0ef'),
@@ -463,6 +475,16 @@ function upgradeBuilding(b) {
   state.stats.upgrades++;
   addXp(XP.upgrade, new THREE.Vector3(x, 1.4, z));
   burst(new THREE.Vector3(x, 0.6, z), 'dust', 12);
+  burst(new THREE.Vector3(x, 1.1, z), 'spark', 8);
+  // a new level lands with a small bounce, so the upgrade is felt on the map
+  nb.mesh.scale.setScalar(0.72);
+  anims.push({
+    t: 0,
+    dur: 0.42,
+    fn: (k) => nb.mesh.scale.setScalar(0.72 + k * 0.28 + Math.sin(k * Math.PI) * 0.08),
+    done: () => nb.mesh.scale.setScalar(1),
+  });
+  triggerHaptic('light');
   ui.toast(`${b.def.name}: уровень ${nb.level}`);
   sfx('build');
   ui.closeInfo();
@@ -3268,11 +3290,15 @@ function updateSky(dt) {
   scene.background.copy(sky);
   const sunColor = sunTmp.copy(DUSK_SUN).lerp(DAY_SUN, Math.min(1, d * 1.3));
   sun.color.copy(sunColor);
-  sun.intensity = (0.15 + 2.3 * d) * w.sun;
+  sun.intensity = (0.15 + 2.15 * d) * w.sun;
   // A moonlit floor keeps the night readable, and still a night.
-  hemi.intensity = Math.max(0.42, 0.2 + 0.75 * d + 0.3 * dusk) * w.hemi;
-  // The ground bounce cools at night, so dusk reads warm instead of green.
-  hemi.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, Math.min(1, d * 1.4));
+  hemi.intensity = Math.max(0.44, 0.22 + 0.78 * d + 0.32 * dusk) * w.hemi;
+  // The sky's own tint above: a cool daylight blue, warm at dusk, so a surface
+  // turned up to the sky is never lit like one turned away from it.
+  hemi.color.copy(NIGHT_LIGHT).lerp(DAY_LIGHT, Math.min(1, d * 1.3));
+  hemi.color.lerp(DUSK_LIGHT, dusk * 0.5);
+  // The ground's bounce takes the season, so winter is not lit like summer.
+  hemi.groundColor.copy(NIGHT_GROUND).lerp(SEASON_BOUNCE[seasonDef().id] || DAY_GROUND, Math.min(1, d * 1.4));
   fill.intensity = Math.max(0.26, 0.1 + 0.25 * d);
   // The house windows are the one real light of the evening, and only after dark.
   if (fireLight) fireLight.intensity = 1.8 * night * night;

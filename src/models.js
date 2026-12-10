@@ -178,16 +178,26 @@ function gableRoof(g, y, halfW, depth, roofColor, wallColor) {
   const a = 0.62;
   const h = halfW * Math.tan(a);
   const len = halfW / Math.cos(a);
+  // A dark band under the eaves: it cuts the roof off the wall, so the building
+  // keeps a hard silhouette against the meadow instead of melting into it.
+  part(g, geo.box, mat(lighter(roofColor, -0.14)), 0, y - 0.02, 0, halfW * 2 + 0.2, 0.1, depth + 0.36);
   for (const side of [-1, 1]) {
-    const slab = part(g, geo.box, mat(roofColor), (side * halfW) / 2, y + h / 2, 0, len, 0.16, depth + 0.3);
+    const slab = part(g, geo.box, mat(roofColor), (side * halfW) / 2, y + h / 2, 0, len, 0.16, depth + 0.34);
     slab.rotation.z = -side * a;
     for (let i = 1; i <= 2; i++) {
       const k = i / 3;
       const tx = (side * halfW * k) / 2;
-      prop(g, geo.box, mat(lighter(roofColor, 0.12)), tx, y + h * (1 - k * 0.5) + 0.1, 0, len * 0.94, 0.05, depth + 0.32);
+      // the tile rows catch the light in a lighter tone, so a roof has relief
+      prop(g, geo.box, mat(lighter(roofColor, 0.1 + i * 0.05)), tx, y + h * (1 - k * 0.5) + 0.1, 0, len * 0.94, 0.05, depth + 0.36);
     }
+    // a thin warm edge along the eave, catching the sun
+    const edge = part(g, geo.box, mat(lighter(roofColor, 0.22)), (side * halfW) / 2, y + 0.05, 0, len, 0.07, depth + 0.4);
+    edge.rotation.z = -side * a;
+    edge.castShadow = false;
   }
-  part(g, geo.box, mat(roofColor), 0, y + h + 0.04, 0, 0.24, 0.14, depth + 0.36);
+  // ridge cap, a shade lighter and a little proud of the slabs
+  part(g, geo.box, mat(lighter(roofColor, 0.16)), 0, y + h + 0.06, 0, 0.28, 0.18, depth + 0.4);
+  part(g, geo.box, mat(lighter(roofColor, -0.18)), 0, y + h - 0.03, 0, 0.34, 0.08, depth + 0.42);
   part(g, geo.tri, mat(wallColor, { side: THREE.DoubleSide }), 0, y, depth / 2 - 0.02, halfW, h, 1);
   part(g, geo.tri, mat(wallColor, { side: THREE.DoubleSide }), 0, y, -depth / 2 + 0.02, halfW, h, 1).rotation.y = Math.PI;
   return h;
@@ -195,12 +205,13 @@ function gableRoof(g, y, halfW, depth, roofColor, wallColor) {
 
 // A lit window: frame, glass and a sill. Registers the glass for the night glow.
 function windowPane(g, x, y, z, w = 0.5, h = 0.55, rotY = 0) {
-  const frame = part(g, geo.box, mat('#5c3d20'), x, y, z, w + 0.12, h + 0.12, 0.06);
+  // a dark frame and a light sill keep the window readable from the camera
+  const frame = part(g, geo.box, mat('#4a2f18'), x, y, z, w + 0.14, h + 0.14, 0.06);
   frame.rotation.y = rotY;
-  const glass = part(g, geo.box, mat('#ffe39a', { emissive: '#ffc85a', emissiveIntensity: 0.25 }), x, y, z + 0.04, w, h, 0.04);
+  const glass = part(g, geo.box, mat('#ffe9b0', { emissive: '#ffc85a', emissiveIntensity: 0.32 }), x, y, z + 0.04, w, h, 0.04);
   glass.rotation.y = rotY;
   glass.castShadow = false;
-  if (rotY === 0) prop(g, geo.box, mat('#e8d3ae'), x, y - h / 2 - 0.05, z + 0.07, w + 0.2, 0.08, 0.12);
+  if (rotY === 0) prop(g, geo.box, mat('#f2dfba'), x, y - h / 2 - 0.06, z + 0.08, w + 0.24, 0.09, 0.13);
   return glass;
 }
 
@@ -1458,34 +1469,49 @@ export function createVillager(variant = 0) {
   return createLivestockVillager(variant);
 }
 
-// A goat-bell chicken: body, head, comb, beak, wattle, tail, wings and legs.
+// A hen: body, head, a three-lobed comb, beak, wattle, tail, wings and legs.
 function chicken() {
   const g = new THREE.Group();
   const legs = [];
-  part(g, geo.blob, mat('#fbf7ee'), 0, 0.34, 0, 0.28, 0.24, 0.34);
-  part(g, geo.blob, mat('#f3ecdd'), 0.16, 0.32, 0.06, 0.14, 0.12, 0.2);
-  const tail = part(g, geo.cone, mat('#f0e8d6'), 0, 0.44, -0.3, 0.16, 0.3, 0.12);
-  tail.rotation.x = -0.9;
+  // a white hen or a warm brown one, so a yard is never all the same bird
+  const brown = Math.random() < 0.3;
+  const coat = brown ? '#e6cb9c' : '#fbf7ee';
+  const shade = brown ? '#d3b07a' : '#f3ecdd';
+  part(g, geo.blob, mat(coat), 0, 0.34, 0, 0.3, 0.26, 0.36);
+  part(g, geo.blob, mat(shade), 0.16, 0.32, 0.06, 0.15, 0.13, 0.22);
+  // the tail fans up and back, three feathers of falling length
+  for (let i = 0; i < 3; i++) {
+    const tail = part(g, geo.cone, mat(i % 2 ? shade : coat), (i - 1) * 0.07, 0.42 + i * 0.03, -0.32, 0.11, 0.34 - i * 0.06, 0.1);
+    tail.rotation.x = -0.9;
+  }
   const head = new THREE.Group();
   head.position.set(0, 0.6, 0.24);
-  part(head, geo.blob, mat('#fbf7ee'), 0, 0, 0, 0.16, 0.15, 0.16);
-  part(head, geo.blob, mat('#d94a3c'), 0, 0.14, -0.02, 0.07, 0.06, 0.09);
-  part(head, geo.cone, mat('#f2a33a'), 0, 0.02, 0.17, 0.05, 0.1, 0.05).rotation.x = Math.PI / 2;
-  prop(head, geo.blob, mat('#d94a3c'), 0, -0.06, 0.15, 0.045, 0.06, 0.03);
-  prop(head, geo.blob, mat('#2a1a10'), 0.08, 0.05, 0.13, 0.025, 0.025, 0.02);
-  prop(head, geo.blob, mat('#2a1a10'), -0.08, 0.05, 0.13, 0.025, 0.025, 0.02);
+  part(head, geo.blob, mat(coat), 0, 0, 0, 0.17, 0.16, 0.17);
+  // the comb is the brightest thing on a hen: three red lobes over the head
+  part(head, geo.blob, mat('#d94a3c'), 0, 0.15, -0.03, 0.08, 0.07, 0.1);
+  part(head, geo.blob, mat('#c73f33'), 0, 0.2, 0.05, 0.06, 0.06, 0.06);
+  part(head, geo.blob, mat('#e0574a'), 0, 0.14, 0.1, 0.05, 0.05, 0.05);
+  part(head, geo.cone, mat('#f2a33a'), 0, 0.02, 0.18, 0.055, 0.11, 0.055).rotation.x = Math.PI / 2;
+  prop(head, geo.blob, mat('#d94a3c'), 0, -0.07, 0.15, 0.05, 0.07, 0.035);
+  prop(head, geo.blob, mat('#2a1a10'), 0.09, 0.05, 0.13, 0.028, 0.028, 0.02);
+  prop(head, geo.blob, mat('#2a1a10'), -0.09, 0.05, 0.13, 0.028, 0.028, 0.02);
   g.add(head);
   const wings = [];
-  for (const x of [-0.26, 0.26]) {
-    const w = part(g, geo.box, mat('#f0e8d6'), x, 0.4, 0, 0.05, 0.18, 0.26);
-    wings.push(w);
+  for (const x of [-0.27, 0.27]) {
+    const w = part(g, geo.box, mat(shade), x, 0.4, 0, 0.05, 0.2, 0.28);
+    w.rotation.z = x > 0 ? -0.12 : 0.12;
+    // a second, lighter feather panel under the wing, so it has volume
+    const f = part(g, geo.box, mat(coat), x * 1.05, 0.33, 0.02, 0.04, 0.12, 0.2);
+    f.rotation.z = x > 0 ? -0.16 : 0.16;
+    f.castShadow = false;
+    wings.push(w, f);
   }
   for (const x of [-0.09, 0.09]) {
     const leg = part(g, geo.pole, mat('#e8a13c'), x, 0.12, 0, 0.9, 0.24, 0.9);
     legs.push(leg);
     prop(g, geo.box, mat('#e8a13c'), x, 0.02, 0.06, 0.14, 0.04, 0.22);
   }
-  g.userData = { ...g.userData, legs, head, tail, wings, kind: 'chicken' };
+  g.userData = { ...g.userData, legs, head, wings, kind: 'chicken' };
   return g;
 }
 
@@ -1497,24 +1523,29 @@ function sheep() {
     const z = i < 2 ? 0.24 : -0.24;
     const leg = part(g, geo.box, mat('#4a3c34'), x, 0.14, z, 0.09, 0.28, 0.09);
     legs.push(leg);
+    prop(g, geo.box, mat('#3a2c24'), x, 0.02, z, 0.11, 0.05, 0.12);
   }
-  part(g, geo.blob, mat('#f5f2ea'), 0, 0.46, 0, 0.45, 0.34, 0.44);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    part(g, geo.blob, mat('#fbf8f0'), Math.cos(a) * 0.28, 0.5 + (i % 2) * 0.1, Math.sin(a) * 0.26, 0.2, 0.18, 0.2);
+  // a fleece: the body and a ring of wool puffs, so the sheep is a cloud of wool
+  part(g, geo.blob, mat('#f2eee4'), 0, 0.46, 0, 0.46, 0.35, 0.45);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    part(g, geo.blob, mat(i % 2 ? '#fbf8f2' : '#eae4d6'),
+      Math.cos(a) * 0.3, 0.48 + (i % 2) * 0.12, Math.sin(a) * 0.28, 0.22, 0.2, 0.22);
   }
   const head = new THREE.Group();
-  head.position.set(0, 0.56, 0.4);
-  part(head, geo.blob, mat('#4a3c34'), 0, 0, 0, 0.16, 0.16, 0.2);
-  prop(head, geo.blob, mat('#f5f2ea'), 0, 0.14, -0.02, 0.12, 0.08, 0.12);
-  for (const x of [-0.17, 0.17]) {
-    const ear = part(head, geo.cone, mat('#4a3c34'), x, 0.04, 0, 0.06, 0.12, 0.05);
+  head.position.set(0, 0.56, 0.42);
+  part(head, geo.blob, mat('#4a3c34'), 0, 0, 0, 0.17, 0.17, 0.22);
+  prop(head, geo.blob, mat('#f5f2ea'), 0, 0.15, -0.03, 0.13, 0.09, 0.13);
+  for (const x of [-0.18, 0.18]) {
+    const ear = part(head, geo.cone, mat('#4a3c34'), x, 0.04, 0, 0.07, 0.13, 0.06);
     ear.rotation.z = x > 0 ? -1.1 : 1.1;
   }
-  prop(head, geo.blob, mat('#2a1a10'), 0.08, 0.03, 0.15, 0.028, 0.028, 0.02);
-  prop(head, geo.blob, mat('#2a1a10'), -0.08, 0.03, 0.15, 0.028, 0.028, 0.02);
+  prop(head, geo.blob, mat('#2a1a10'), 0.085, 0.03, 0.16, 0.03, 0.03, 0.02);
+  prop(head, geo.blob, mat('#2a1a10'), -0.085, 0.03, 0.16, 0.03, 0.03, 0.02);
+  // a small bell under the chin, so a sheep reads at a glance from above
+  prop(head, geo.blob, mat('#e8c55a'), 0, -0.12, 0.1, 0.05, 0.05, 0.05);
   g.add(head);
-  const tail = part(g, geo.blob, mat('#fbf8f0'), 0, 0.5, -0.44, 0.1, 0.1, 0.1);
+  const tail = part(g, geo.blob, mat('#fbf8f2'), 0, 0.5, -0.46, 0.11, 0.11, 0.11);
   g.userData = { ...g.userData, legs, head, tail, kind: 'sheep' };
   return g;
 }
@@ -1574,14 +1605,20 @@ export function animateAnimal(g, t, dt) {
   u.lastX = g.position.x;
   u.lastZ = g.position.z;
   const moving = Math.hypot(dx, dz) / Math.max(0.02, dt) > 0.15;
-  const swing = Math.sin(t * 9 + u.phase) * (moving ? 0.5 : 0);
+  const stride = Math.sin(t * 9 + u.phase);
+  const swing = stride * (moving ? 0.5 : 0);
   u.legs.forEach((leg, i) => {
     leg.rotation.x = swing * (i % 2 ? -1 : 1);
   });
+  // a light step: the body lifts on every stride and rocks with it, so an
+  // animal walks instead of sliding over the meadow (small, so the contact
+  // shadow under it stays on the ground)
+  g.position.y = moving ? Math.abs(stride) * 0.018 : g.position.y * Math.max(0, 1 - dt * 8);
+  g.rotation.z = moving ? stride * 0.05 : g.rotation.z * Math.max(0, 1 - dt * 6);
   if (u.head) {
     if (!moving && u.kind === 'chicken') u.head.rotation.x = Math.max(0, Math.sin(t * 5 + u.phase)) * 0.85;
     else if (!moving && u.kind === 'cow') u.head.rotation.x = 0.28 + Math.sin(t * 0.9) * 0.1;
-    else u.head.rotation.x = Math.sin(t * 2 + u.phase) * 0.08;
+    else u.head.rotation.x = Math.sin(t * 2 + u.phase) * 0.08 + (moving ? 0.06 : 0);
   }
   if (u.tail) u.tail.rotation.z = Math.sin(t * 3 + u.phase) * 0.25;
   if (u.wings) u.wings.forEach((w, i) => { w.rotation.z = Math.sin(t * 5 + i + u.phase) * 0.12; });

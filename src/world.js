@@ -60,9 +60,10 @@ const SEASON_SEA = { spring: '#ffffff', summer: '#ffffff', autumn: '#ffe6c4', wi
 let season = 'summer';
 let snowy = false; // snowfall covers the island, whatever the season
 const SEABED = '#4d8c9c';
-const SHALLOW = new THREE.Color('#8fe0cf');
-const MID = new THREE.Color('#4ab6c9');
-const DEEP = new THREE.Color('#2c86b8');
+const SHALLOW = new THREE.Color('#9fe8d6');
+const TURQ = new THREE.Color('#43c8c9');
+const MID = new THREE.Color('#33a6c4');
+const DEEP = new THREE.Color('#1f6fa8');
 
 // Land zones. The first is open; the rest are cleared on the map tab.
 // A 'fill' zone is a cove of sea that becomes land once it is filled in.
@@ -83,6 +84,7 @@ const worldObjects = []; // gatherable trees and stones
 const zoneProps = []; // everything that belongs to a zone
 const swayers = []; // tree crowns, grass and reeds that move in the wind
 let water = null;
+let shoreFoam = null; // the foam line at the waterline, whiter under the snow
 let groundGeo = null;
 const waterTime = { value: 0 };
 const treeData = []; // forest records, drawn as instanced meshes
@@ -449,48 +451,115 @@ function buildGround(scene) {
 
 // A large sea. The waves move on the GPU, so no vertices are touched each frame.
 function buildWater(scene) {
-  const geometry = new THREE.PlaneGeometry(2000, 2000, 60, 60).rotateX(-Math.PI / 2);
+  // The wave plane covers the island and its bay: fine enough here that the
+  // colour ramp and the fishing pier sit on a smooth surface, while a plain
+  // plane far below it carries the sea to the horizon.
+  const geometry = new THREE.PlaneGeometry(460, 460, 120, 120).rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const foam = new Float32Array(pos.count);
+  const depth = new Float32Array(pos.count);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const d = coastDist(pos.getX(i), pos.getZ(i));
-    const t = Math.min(1, Math.abs(d) / 10);
-    if (t < 0.5) c.copy(SHALLOW).lerp(MID, t * 2);
-    else c.copy(MID).lerp(DEEP, (t - 0.5) * 2);
+    // the sea runs from a bright turquoise over the shallows, through the
+    // green of the reef, into a deep saturated blue further out
+    const t = Math.min(1, Math.abs(d) / 15);
+    if (t < 0.4) c.copy(SHALLOW).lerp(TURQ, t / 0.4);
+    else if (t < 0.78) c.copy(TURQ).lerp(MID, (t - 0.4) / 0.38);
+    else c.copy(MID).lerp(DEEP, (t - 0.78) / 0.22);
     colors.set([c.r, c.g, c.b], i * 3);
-    // foam lives at the waterline and fades a couple of units out
-    foam[i] = Math.max(0, 1 - Math.abs(d) / 2.6);
+    depth[i] = t;
+    // foam lives at the waterline and dies a few metres out
+    foam[i] = Math.max(0, 1 - Math.abs(d) / 3.2);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('aFoam', new THREE.BufferAttribute(foam, 1));
+  geometry.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
 
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, transparent: true, opacity: 0.82, roughness: 0.24,
+    vertexColors: true, flatShading: true, transparent: true, opacity: 0.84, roughness: 0.22,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = waterTime;
-    shader.vertexShader = 'uniform float uTime;\nattribute float aFoam;\nvarying float vFoam;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      vFoam = aFoam;
-      transformed.y += 0.05 * sin(transformed.x * 0.45 + uTime * 1.1) * cos(transformed.z * 0.4 + uTime * 0.8);
-      transformed.y += 0.022 * sin(transformed.x * 1.1 - uTime * 1.6 + transformed.z * 0.7);`
-    );
-    // the shore gets a soft white foam line that moves with the waves
-    shader.fragmentShader = 'uniform float uTime;\nvarying float vFoam;\n' + shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `#include <dithering_fragment>
-      float foamRipple = 0.6 + 0.4 * sin(vFoam * 26.0 + uTime * 1.6);
-      float foamBand = smoothstep(0.4, 0.95, vFoam) * foamRipple;
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.96, 0.99, 1.0), foamBand * 0.85);`
-    );
+    shader.vertexShader = 'uniform float uTime;\nattribute float aFoam;\nattribute float aDepth;\n'
+      + 'varying float vFoam;\nvarying float vDepth;\nvarying vec3 vWorld;\n'
+      + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vFoam = aFoam;
+        vDepth = aDepth;
+        // three crossing wave trains, so the surface rolls instead of pulsing
+        transformed.y += 0.07 * sin(transformed.x * 0.4 + uTime * 1.0) * cos(transformed.z * 0.36 + uTime * 0.7);
+        transformed.y += 0.03 * sin(transformed.x * 0.9 - uTime * 1.5 + transformed.z * 0.6);
+        transformed.y += 0.015 * sin(transformed.x * 2.1 + transformed.z * 1.9 + uTime * 2.2);
+        vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    // the surface catches the light in slow bands, and the shore gets a foam
+    // line that rolls in and out with the waves
+    shader.fragmentShader = 'uniform float uTime;\nvarying float vFoam;\nvarying float vDepth;\nvarying vec3 vWorld;\n'
+      + shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        float ripple = sin(vWorld.x * 0.55 + uTime * 0.7) * cos(vWorld.z * 0.5 - uTime * 0.55);
+        gl_FragColor.rgb *= 0.97 + 0.07 * ripple;
+        // the shallows keep a warmer green, the open sea stays deep and cool
+        gl_FragColor.rgb += vec3(0.035, 0.075, 0.06) * (1.0 - vDepth);
+        float pulse = 0.55 + 0.45 * sin(vFoam * 26.0 + uTime * 1.6);
+        float reach = smoothstep(0.32, 0.92, vFoam + 0.1 * sin(uTime * 1.2 - vFoam * 8.0));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.97, 0.99, 1.0), reach * pulse * 0.8);`
+      );
   };
 
   water = new THREE.Mesh(geometry, material);
   water.position.y = -0.25;
   scene.add(water);
+
+  // A foam ring right on the waterline: a couple of hundred points, so the
+  // shore stays crisp while the sea plane is coarse out in the bay.
+  const steps = 240;
+  const foamPos = [];
+  const foamEdge = [];
+  for (let i = 0; i <= steps; i++) {
+    const th = (i / steps) * Math.PI * 2;
+    const r = coastRadius(th);
+    const cx = Math.cos(th);
+    const cz = Math.sin(th);
+    // the inner edge is tucked under the sand, the outer one dies in the sea
+    foamPos.push(cx * (r - 0.8), 0, cz * (r - 0.8));
+    foamPos.push(cx * (r + 2.2), 0, cz * (r + 2.2));
+    foamEdge.push(1, 0);
+  }
+  const foamGeo = new THREE.BufferGeometry();
+  foamGeo.setAttribute('position', new THREE.Float32BufferAttribute(foamPos, 3));
+  foamGeo.setAttribute('aEdge', new THREE.Float32BufferAttribute(foamEdge, 1));
+  const foamIndex = [];
+  for (let i = 0; i < steps; i++) {
+    const a = i * 2;
+    foamIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  foamGeo.setIndex(foamIndex);
+  const foamMaterial = new THREE.MeshBasicMaterial({
+    color: '#ffffff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide,
+  });
+  foamMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterTime;
+    shader.vertexShader = 'attribute float aEdge;\nvarying float vEdge;\n'
+      + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n        vEdge = aEdge;');
+    shader.fragmentShader = 'uniform float uTime;\nvarying float vEdge;\n'
+      + shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        // the surf rolls in and out instead of standing still on the sand
+        float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + vEdge * 5.0);
+        gl_FragColor.a *= vEdge * (0.45 + 0.5 * pulse);`
+      );
+  };
+  const foamRing = new THREE.Mesh(foamGeo, foamMaterial);
+  foamRing.position.y = -0.16;
+  foamRing.renderOrder = 1;
+  scene.add(foamRing);
+  shoreFoam = foamRing;
 
   // A flat ocean reaching the horizon, so the map never ends in a visible edge.
   // It takes the colour of the deep water at the edge of the wave plane, so the
@@ -757,14 +826,17 @@ function layer(scene, geometry, color, records, castShadow, capacity) {
 
 // The whole forest, every stone and every bush in a handful of draw calls.
 function buildInstances(scene) {
-  const trunkGeo = new THREE.CylinderGeometry(0.1, 0.14, 1, 5);
-  const coneGeo = new THREE.ConeGeometry(1, 1, 6);
+  const trunkGeo = new THREE.CylinderGeometry(0.09, 0.17, 1, 6);
+  const rootGeo = new THREE.ConeGeometry(1, 1, 6);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 7);
   const blobGeo = new THREE.IcosahedronGeometry(1, 0);
   const stoneGeo = new THREE.DodecahedronGeometry(0.45, 0);
 
   const pineTier = layer(scene, coneGeo, '#ffffff', treeData, false, treeData.length * 3);
-  const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeData.length * 2);
+  const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeData.length * 3);
   const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeData.length);
+  // the flare of roots at the foot of every trunk, so no tree stands on a stick
+  const roots = layer(scene, rootGeo, '#7a5232', treeData, false, treeData.length);
   const rocks = layer(scene, stoneGeo, '#9b9690', stoneData, false, stoneData.length);
   const bushes = layer(scene, blobGeo, '#ffffff', bushData, false, bushData.length * 2);
   // A bush is only scenery: a tap goes past it, to the ground underneath.
@@ -778,20 +850,32 @@ function buildInstances(scene) {
   const color = new THREE.Color();
   for (const t of treeData) {
     const s = t.s;
-    pushInstance(trunks, t, t.x, 0.5 * s, t.z, 0.7 * s, 1 * s, 0.7 * s, t.rot, null);
-    color.set(t.color);
+    // every trunk takes a shade of its own bark, a little warmer or greyer
+    color.setScalar(0.88 + hash(t.x * 1.7, t.z * 2.3) * 0.24);
+    pushInstance(trunks, t, t.x, 0.5 * s, t.z, 0.7 * s, 1.02 * s, 0.7 * s, t.rot, color);
+    pushInstance(roots, t, t.x, 0.05 * s, t.z, 0.42 * s, 0.26 * s, 0.42 * s, t.rot, null);
     if (t.kind === 'pine') {
-      [[1.0, 1.3, 1.0], [1.7, 1.05, 0.78], [2.3, 0.9, 0.55]].forEach(([y, h, r], i) => {
-        // the top tier is a shade lighter, and a season keeps that lift
-        pushInstance(pineTier, t, t.x, y * s, t.z, r * s, h * s, r * s, t.rot, color, i === 2 ? 0.07 : 0);
-      });
+      // a deep skirt, a middle tier and a light crown, each turned from the
+      // last, so the silhouette is a fir and not one narrow cone
+      const tiers = [[0.98, 1.3, 1.02, 0, 0.01], [1.66, 1.02, 0.8, 0.55, 0.055], [2.28, 0.82, 0.52, 1.15, 0.11]];
+      for (let i = 0; i < tiers.length; i++) {
+        const [y, h, r, turn, lift] = tiers[i];
+        const lean = 0.035 + hash(t.x + i, t.z - i) * 0.05;
+        pushInstance(pineTier, t,
+          t.x + Math.cos(t.rot + turn) * lean * s, y * s, t.z + Math.sin(t.rot + turn) * lean * s,
+          r * s, h * s, r * s, t.rot + turn, color.set(t.color), lift);
+      }
     } else if (t.kind === 'birch') {
       color.set('#a7c84f');
-      pushInstance(leafBlob, t, t.x, 2.2 * s, t.z, 0.7 * s, 0.9 * s, 0.7 * s, t.rot, color);
-      pushInstance(leafBlob, t, t.x + 0.35 * s, 2.55 * s, t.z + 0.2 * s, 0.4 * s, 0.45 * s, 0.4 * s, t.rot, color);
+      pushInstance(leafBlob, t, t.x, 2.0 * s, t.z, 0.62 * s, 0.8 * s, 0.62 * s, t.rot, color);
+      pushInstance(leafBlob, t, t.x + 0.3 * s, 2.32 * s, t.z + 0.2 * s, 0.44 * s, 0.46 * s, 0.44 * s, t.rot + 0.8, color, 0.05);
+      pushInstance(leafBlob, t, t.x - 0.18 * s, 2.58 * s, t.z - 0.1 * s, 0.3 * s, 0.34 * s, 0.3 * s, t.rot + 1.6, color, 0.11);
     } else {
-      pushInstance(leafBlob, t, t.x, 1.8 * s, t.z, 0.95 * s, 0.85 * s, 0.95 * s, t.rot, color);
-      pushInstance(leafBlob, t, t.x + 0.45 * s, 1.55 * s, t.z + 0.25 * s, 0.55 * s, 0.5 * s, 0.55 * s, t.rot, color, 0.07);
+      // a rounded crown in three blobs: a wide base, a shoulder and a lit top
+      color.set(t.color);
+      pushInstance(leafBlob, t, t.x, 1.72 * s, t.z, 0.94 * s, 0.84 * s, 0.94 * s, t.rot, color);
+      pushInstance(leafBlob, t, t.x + 0.44 * s, 1.5 * s, t.z + 0.26 * s, 0.56 * s, 0.5 * s, 0.56 * s, t.rot + 0.85, color, 0.04);
+      pushInstance(leafBlob, t, t.x - 0.2 * s, 2.16 * s, t.z - 0.12 * s, 0.5 * s, 0.5 * s, 0.5 * s, t.rot + 1.7, color, 0.1);
     }
   }
   for (const s of stoneData) {
@@ -885,12 +969,16 @@ function paintSeason() {
   // the meadow takes the season in its own colours, without a rebuild
   paintMeadow();
   const crowns = SEASON_CROWNS[s];
+  // winter keeps a dusting of snow on the upper tiers of every crown
+  const snowy = s === 'winter';
   for (const t of treeData) {
     const list = t.kind === 'pine' ? crowns.pine : crowns.leaf;
     tmpColor.set(list[t.tone % list.length]);
     for (const part of t.parts) {
       if (!part.crown) continue;
       const c = part.lift ? liftColor.set(tmpColor).offsetHSL(0, 0, part.lift) : tmpColor;
+      // the higher the tier, the more snow it carries, so a crown reads as cold
+      if (snowy && part.lift > 0.02) c.lerp(mixA.set('#eef4f2'), Math.min(0.7, part.lift * 4.4));
       part.mesh.setColorAt(part.index, c);
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
@@ -898,8 +986,13 @@ function paintSeason() {
   if (rockLayer) rockLayer.material.color.set(s === 'winter' ? '#e4eae7' : '#9b9690');
   // A filled cove is dry land like the meadow: it wears the same shades.
   for (const disc of zoneDiscs) disc.material = mat(SEASON_GRASS[s][0]);
-  // The sea picks up the look too, a tint over the water's own colours.
+  // The sea picks up the look too, a tint over the water's own colours, and the
+  // surf turns to a pale icy edge in the cold.
   if (water) water.material.color.set(SEASON_SEA[s]);
+  if (shoreFoam) {
+    shoreFoam.material.color.set(s === 'winter' ? '#e8f3fb' : '#ffffff');
+    shoreFoam.material.opacity = s === 'winter' ? 0.85 : 0.6;
+  }
 }
 
 // Opens a zone: a cove becomes grass. Returns what stands there, to be cleared.
