@@ -298,7 +298,9 @@ function buildWater(scene) {
   scene.add(water);
 
   // A flat ocean reaching the horizon, so the map never ends in a visible edge.
-  const far = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2), mat('#2c86b8'));
+  // It takes the colour of the deep water at the edge of the wave plane, so the
+  // seam at the far edge of the wave plane does not show as a band.
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000).rotateX(-Math.PI / 2), mat('#' + DEEP.getHexString()));
   far.position.y = -0.32;
   scene.add(far);
 }

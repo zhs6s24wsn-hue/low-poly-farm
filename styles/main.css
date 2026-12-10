@@ -529,11 +529,6 @@ body::after {
   line-height: 1;
 }
 
-#tabs .ico.tab {
-  width: 24px;
-  height: 24px;
-}
-
 #tabs button.active {
   color: var(--terra);
 }
@@ -541,10 +536,10 @@ body::after {
 #tabs button.center {
   flex: none;
   justify-content: center;
-  gap: 2px;
-  width: 68px;
-  height: 68px;
-  margin-top: -26px;
+  gap: 3px;
+  width: 76px;
+  height: 76px;
+  margin-top: -30px;
   border-radius: 50%;
   border: 2px solid var(--terra);
   background: var(--cream);
@@ -554,8 +549,8 @@ body::after {
 }
 
 #tabs button.center .ico.hero {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
 }
 
 #tabs button.center.active {
@@ -2862,4 +2857,45 @@ body[data-weather="rain"]::before {
 .profile-info span {
   font-size: 13px;
   color: var(--ink-2);
+}
+
+
+/* The tab bar sits right at the bottom edge of the screen, rounded on top   */
+/* like an iOS bar: no gap above the home indicator, content padded clear.   */
+#tabs {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(64px + env(safe-area-inset-bottom));
+  padding: 0 8px env(safe-area-inset-bottom);
+  border-radius: 22px 22px 0 0;
+  border-bottom: 0;
+  box-shadow: 0 -6px 18px rgba(80, 45, 20, 0.14);
+}
+
+/* the panels and the toast measure themselves from the taller bar */
+:root {
+  --dock: calc(64px + var(--safe-bottom));
+}
+
+
+/* A little lower again: the bar is shorter and the centre button rises less, */
+/* so its top edge and the icons sit lower on the screen.                    */
+#tabs {
+  height: calc(56px + env(safe-area-inset-bottom));
+}
+
+#tabs button.center {
+  width: 66px;
+  height: 66px;
+  margin-top: -12px;
+}
+
+#tabs button.center .ico.hero {
+  width: 24px;
+  height: 24px;
+}
+
+:root {
+  --dock: calc(56px + var(--safe-bottom));
 }

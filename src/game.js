@@ -1749,9 +1749,11 @@ function clampTarget() {
 // Zoom limits: close enough to see a bed, never so far that the map floats
 // in empty water. The cap depends on the screen shape.
 const ZOOM_MIN = 12;
+// The furthest view still shows the island and its shore, but leaves a good look
+// at the whole bay instead of a close-up. The cap follows the screen shape.
 function zoomMax() {
   const aspect = window.innerWidth / window.innerHeight;
-  return Math.min(72, 46 * Math.max(1, 1 / aspect));
+  return Math.min(60, 44 * Math.max(1, 1 / aspect));
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -2337,6 +2339,18 @@ function save() {
   clearTimeout(saveQueued);
   saveQueued = setTimeout(writeSave, 400);
 }
+
+// Leaving the page must not lose the last seconds of play: a hidden or closed
+// page saves at once, without waiting for the debounce or the 8-second tick.
+function flushSave() {
+  clearTimeout(saveQueued);
+  writeSave();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushSave();
+});
+window.addEventListener('pagehide', flushSave);
 
 function writeSave() {
   try {
