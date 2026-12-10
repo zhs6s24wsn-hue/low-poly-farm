@@ -65,7 +65,9 @@ export function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 1700);
 }
 
-const SHEETS = { build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu' };
+const SHEETS = {
+  build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu', tasks: 'tasks',
+};
 
 // A closing panel slides away for a moment before it is hidden, so switching
 // tabs reads as one move instead of a jump cut.
@@ -144,6 +146,23 @@ export function openInfo(info) {
 
 export function closeInfo() {
   $('info').hidden = true;
+}
+
+export function renderTasks(rows, onClaim) {
+  const box = $('task-list');
+  box.innerHTML = '';
+  rows.forEach((t, i) => {
+    const note = t.claimed ? 'получено' : t.done ? 'готово — забери награду' : `${t.got} / ${t.goal}`;
+    const right = t.claimed ? '<span class="ok">✓</span>' : `${ICONS.coin}${t.reward.coins}`;
+    const el = rowEl(t.icon, t.text, note, right);
+    if (t.done && !t.claimed) {
+      el.appendChild(goButton('Забрать', () => onClaim(i)));
+    } else if (!t.done) {
+      el.appendChild(goButton(`${t.got}/${t.goal}`, () => {}, { disabled: true }));
+    }
+    box.appendChild(el);
+  });
+  if (!rows.length) box.innerHTML = '<p class="muted">Заданий на сегодня нет</p>';
 }
 
 export function renderOrders(rows, onFulfill) {
@@ -427,6 +446,25 @@ export function renderMenu(data, h) {
   });
   quality.appendChild(chips);
   box.appendChild(quality);
+
+  // Сезон на острове: применяется сразу, без перезагрузки страницы.
+  head('Сезон на острове');
+  const seasonRow = document.createElement('div');
+  seasonRow.className = 'chips season-chips';
+  const SEASONS = [
+    ['🌸 Весна', 'весна'],
+    ['☀️ Лето', 'лето'],
+    ['🍂 Осень', 'осень'],
+    ['❄️ Зима', 'зима'],
+  ];
+  SEASONS.forEach(([label], index) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (data.season === index ? ' on' : '');
+    b.textContent = label;
+    b.addEventListener('click', () => h.onSeason(index));
+    seasonRow.appendChild(b);
+  });
+  box.appendChild(seasonRow);
 
   head('Сохранение');
   box.appendChild(goButton('Сохранить игру', h.onSave, { wide: true }));

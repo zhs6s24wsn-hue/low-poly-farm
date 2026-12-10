@@ -401,3 +401,17 @@ export const SEASON_WEATHER = {
   autumn: { rain: 0.4, fog: 0.25, clear: 0.25, sun: 0.1 },
   winter: { snow: 0.55, fog: 0.2, clear: 0.15, sun: 0.1 },
 };
+
+
+// Order board: how many orders are open at once and how often they can be redrawn.
+export const ORDER_SLOTS = 5;
+export const ORDER_REFRESH_SEC = 300;
+
+// The daily bonus for coming back, and the base seeds that never run out.
+export const DAILY_BONUS = { coins: 40, xp: 30, energy: 30 };
+export const FREE_SEEDS = 2;
+
+// Technical works: one flag turns the whole game into a maintenance screen.
+export const MAINTENANCE_MODE = false;
+export const MAINTENANCE_MESSAGE =
+  'Сейчас идут технические работы. Обновляем остров и добавляем новые механики. Зайдите чуть позже!';

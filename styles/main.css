@@ -3052,3 +3052,156 @@ body[data-weather="snow"] #weather {
 #map .sheet-body {
   overflow-x: hidden;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Подсказка (?), обучение, задания и технические работы                */
+
+#help {
+  position: fixed;
+  right: 12px;
+  top: calc(var(--safe-top) + 72px);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid #e7d9c0;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 800;
+  z-index: 6;
+  box-shadow: 0 3px 10px rgba(80, 45, 20, 0.16);
+}
+
+#tutor {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: calc(var(--dock) + 10px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: var(--cream);
+  border: 1.5px solid #e7d9c0;
+  box-shadow: 0 10px 22px rgba(40, 30, 10, 0.18);
+  z-index: 7;
+}
+
+#tutor[hidden] {
+  display: none;
+}
+
+.tutor-ico {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+}
+
+.tutor-text {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.tutor-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tutor-actions .go {
+  padding: 6px 10px;
+  font-size: 11px;
+  border-radius: 10px;
+}
+
+/* Технические работы: аккуратный экран поверх игры, поле закрыто */
+#maintenance {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(180deg, #cdeeff 0%, #a9e2f0 58%, #8bd3e6 100%);
+}
+
+body.maint #maintenance {
+  display: flex;
+}
+
+body.maint #scene,
+body.maint #hud,
+body.maint #level,
+body.maint #w-chip,
+body.maint #quest,
+body.maint #tabs,
+body.maint #help,
+body.maint #tutor {
+  display: none !important;
+}
+
+.maint-card {
+  max-width: 340px;
+  width: 100%;
+  padding: 22px 20px;
+  border-radius: 24px;
+  background: var(--cream);
+  border: 1.5px solid #e7d9c0;
+  box-shadow: 0 18px 34px rgba(20, 70, 90, 0.24);
+  text-align: center;
+  color: var(--ink);
+}
+
+.maint-ico {
+  font-size: 40px;
+  line-height: 1.2;
+}
+
+.maint-card b {
+  display: block;
+  margin-top: 6px;
+  font-size: 20px;
+}
+
+.maint-card p {
+  margin: 8px 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #6b5a44;
+}
+
+.maint-card button {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--green);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+}
+
+/* Сезон в меню и подписи заданий */
+.season-chips {
+  margin-bottom: 4px;
+}
+
+#task-list .row-right {
+  font-weight: 700;
+}
+
+/* Готовый к сбору бейдж мягко светится, не двигаясь с места */
+.badge3d.ready {
+  animation: badge-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes badge-glow {
+  0%, 100% { box-shadow: 0 2px 8px rgba(80, 45, 20, 0.2); }
+  50% { box-shadow: 0 2px 16px rgba(127, 178, 74, 0.75), 0 0 0 3px rgba(127, 178, 74, 0.35); }
+}

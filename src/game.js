@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
-  SEASONS, SEASON_WEATHER,
+  SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
+  MAINTENANCE_MODE, MAINTENANCE_MESSAGE,
 } from './config.js';
 import * as M from './models.js';
 import {
@@ -65,7 +66,11 @@ function freshState() {
     marketHotTimer: 150,
     weather: { kind: 'clear', t: 70 },
     eventTimer: 150,
-    settings: { sound: true, night: true, quality: 'auto' },
+    settings: { sound: true, night: true, quality: 'auto', season: null },
+    tutorial: 0,
+    lastBonus: '',
+    daily: null,
+    refreshAt: 0,
   };
 }
 
@@ -228,6 +233,8 @@ function addRes(key, n) {
 function gain(key, n, pos) {
   addRes(key, n);
   state.stats[key] += n;
+  // the daily tasks count what came into the barn
+  if (key === 'wheat' || key === 'egg') bumpDaily(key, n);
   const p = pos || new THREE.Vector3(target.x, 0.8, target.z);
   floatText(p, `+${n} ${RES[key].name}`, '#fff6d8');
 }
@@ -384,6 +391,8 @@ function placeBuilding() {
   });
   floatText(p, `${def.name}`, '#fff3cf');
   addXp(XP.build, p);
+  bumpDaily('built');
+  tutorAdvance(0);
   ui.toast(`${def.name} готов`);
   sfx('build');
   // Back to choosing: the marker leaves the new building, so the next spot can be picked.
@@ -677,6 +686,7 @@ function harvestPlot(b) {
   M.setPlotProgress(b.mesh, 0, crop.leaf, crop.ripe);
   burst(new THREE.Vector3(b.x, 0.5, b.z), 'leaf', 8);
   addXp(XP.harvest, new THREE.Vector3(b.x, 1.2, b.z));
+  tutorAdvance(1);
   sfx('harvest');
   ui.closeInfo();
   render();
@@ -745,16 +755,15 @@ function animalTime(a) {
 
 function feedAnimal(a, quiet) {
   if (a.fed || a.ready) return;
-  if (!canAfford({ wheat: 2 })) {
-    if (!quiet) {
-      ui.toast('Нужно 2 пшеницы');
-      sfx('error');
-    }
-    return;
-  }
-  spend({ wheat: 2 });
+  // A farm can never be stuck without feed: without wheat the animals eat the
+  // grass of the meadow, and there is always grass.
+  const cost = state.res.wheat >= 2 ? 2 : 0;
+  if (cost === 0 && !quiet) ui.toast('Корма нет — покормили травой с луга');
+  spend({ wheat: cost });
   a.fed = true;
   a.t = 0;
+  bumpDaily('fed');
+  tutorAdvance(2);
   if (!quiet) {
     ui.toast('Покормлено');
     sfx('click');
@@ -771,6 +780,8 @@ function collectAnimal(a, quiet) {
   a.t = 0;
   state.mood = Math.min(100, state.mood + 1);
   burst(new THREE.Vector3(a.mesh.position.x, 0.4, a.mesh.position.z), 'spark', 6);
+  bumpDaily(ANIMALS[a.kind].product);
+  tutorAdvance(2);
   addXp(3);
   if (!quiet) sfx('coin');
   render();
@@ -812,19 +823,22 @@ function craftAction(b) {
 
 // Orders -----------------------------------------------------------------
 
-function makeOrder() {
+function makeOrder(slot = 0) {
   const pool = Object.keys(ITEM_VALUE);
   const items = {};
-  const count = 1 + Math.floor(Math.random() * 2);
+  // a board of different sizes: two quick jobs, two medium, one big one
+  const big = slot >= 4;
+  const count = big ? 3 : slot < 2 ? 1 : 2;
   for (let i = 0; i < count; i++) {
     const k = pool[Math.floor(Math.random() * pool.length)];
-    items[k] = (items[k] || 0) + 2 + Math.floor(Math.random() * 4);
+    items[k] = (items[k] || 0) + (big ? 4 : slot < 2 ? 1 : 2) + Math.floor(Math.random() * 3);
   }
   const value = Object.entries(items).reduce((sum, [k, v]) => sum + v * ITEM_VALUE[k], 0);
   return {
     items,
-    reward: Math.max(12, Math.round(value * 2.2 * moodMultiplier())),
+    reward: Math.max(12, Math.round(value * (big ? 2.6 : 2.2) * moodMultiplier())),
     who: NAMES[Math.floor(Math.random() * NAMES.length)],
+    big,
   };
 }
 
@@ -839,7 +853,9 @@ function fulfill(i) {
   state.res.coins += order.reward;
   state.stats.ordersDone++;
   state.mood = Math.min(100, state.mood + 4);
-  state.orders[i] = makeOrder();
+  state.orders[i] = makeOrder(i);
+  bumpDaily('ordersDone');
+  tutorAdvance(3);
   addXp(XP.order);
   ui.toast(`${order.who} доволен: +${order.reward} монет`);
   sfx('coin');
@@ -1307,14 +1323,29 @@ function weatherLight(d, night) {
 function eventTick(dt) {
   state.eventTimer -= dt;
   if (state.eventTimer > 0) return;
-  state.eventTimer = 170 + Math.random() * 120;
-  const a = Math.random() * Math.PI * 2;
-  const mesh = M.createBush('#d9534a');
-  mesh.position.set(-10 + Math.cos(a) * 6, 0, -6 + Math.sin(a) * 6);
+  state.eventTimer = 140 + Math.random() * 110;
+  // the sea brings something to the shore: a barrel, or a crate on the meadow
+  if (Math.random() < 0.5) {
+    const theta = Math.random() * Math.PI * 2;
+    const shore = shorePoint(theta);
+    placeEvent(M.createBarrel(), shore.x * 0.9, shore.z * 0.9);
+    ui.toast('К берегу прибило бочку с товарами');
+  } else {
+    const a = Math.random() * Math.PI * 2;
+    placeEvent(M.createBush('#d9534a'), -10 + Math.cos(a) * 6, -6 + Math.sin(a) * 6);
+    ui.toast('На поляне появился ящик с товарами');
+  }
+}
+
+// A gift the sea or the meadow left: it belongs to the world and is taken by a tap.
+function placeEvent(mesh, x, z) {
+  mesh.position.set(x, 0, z);
   mesh.userData.type = 'event';
+  mesh.traverse((o) => {
+    if (o.isMesh) o.castShadow = true;
+  });
   M.aoDisc(mesh, 0.6);
   scene.add(mesh);
-  ui.toast('На поляне появился ящик с товарами');
 }
 
 // Night gift: once a night, after dark, a neighbour leaves a basket at the door,
@@ -1442,6 +1473,7 @@ function renderMenuSheet() {
     {
       profile: playerProfile(),
       settings: state.settings,
+      season: state.season,
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
       ordersDone: state.stats.ordersDone,
@@ -1471,6 +1503,7 @@ function renderMenuSheet() {
         sfx('click');
         renderMenuSheet();
       },
+      onSeason: (index) => setSeason(index),
       onCheck: () => {
         const problems = checkGame();
         if (problems.length) {
@@ -1934,6 +1967,7 @@ function removeSiteAt(clientX, clientY) {
 
 
 function onTap(clientX, clientY) {
+  if (MAINTENANCE_MODE) return; // the island is closed for works
   sfx('click');
   if (yardMode) {
     // "Участок" is a removal tool: the sheet is closed, everything is visible.
@@ -1986,7 +2020,11 @@ function onTap(clientX, clientY) {
     if (ui.currentSheet()) {
       ui.showSheet(null);
       stopBuilding();
+      return;
     }
+    // A finger is wider than a small coop: a tap close to a building opens it.
+    const near = nearestBuildingAt(clientX, clientY);
+    if (near) tapBuilding(near.mesh);
     return;
   }
   if (hit.obj.isInstancedMesh) {
@@ -2195,6 +2233,17 @@ function badgeEl(b) {
     el = document.createElement('button');
     el.className = 'badge3d';
     el.addEventListener('click', () => {
+      // A tap on the badge does the thing the badge shows: it collects the eggs
+      // of an animal house in one touch, or opens the house to feed it.
+      if (b.def.animal) {
+        const ready = state.animals.filter((a) => a.homeId === b.mesh.uuid && a.ready);
+        if (ready.length) {
+          for (const a of ready) collectAnimal(a, true);
+          return;
+        }
+        tapBuilding(b.mesh);
+        return;
+      }
       if (b.data.craft) craftAction(b);
       else if (b.def.crop) harvestPlot(b);
     });
@@ -2277,6 +2326,35 @@ function updateBadges() {
       node._y = p.y;
       node.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
     }
+  }
+
+  // Animals speak before the player looks into the building: a feed icon while
+  // one is hungry, the product icon pulsing when something is ready to collect.
+  for (const b of state.buildings) {
+    if (!b.def.animal) continue;
+    const list = state.animals.filter((a) => a.homeId === b.mesh.uuid);
+    if (!list.length) continue;
+    const ready = list.some((a) => a.ready);
+    const hungry = list.some((a) => !a.fed && !a.ready);
+    const icon = ready ? ANIMALS[b.def.animal].icon : hungry ? 'wheat' : null;
+    const node = badgeEl(b);
+    if (!icon) {
+      node.style.display = 'none';
+      continue;
+    }
+    const key = icon + (ready ? '!' : '?');
+    if (node.dataset.key !== key) {
+      node.dataset.key = key;
+      node.innerHTML = `<span class="ico">${ICONS[icon]}</span>`;
+    }
+    node.classList.toggle('ready', ready);
+    const p = project(b.x, 2.0, b.z);
+    if (p.y < 150 || p.y > window.innerHeight - 110 || p.x < 0 || p.x > window.innerWidth) {
+      node.style.display = 'none';
+      continue;
+    }
+    node.style.display = 'flex';
+    node.style.transform = `translate(-50%, -100%) translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
   }
 }
 
@@ -2438,6 +2516,10 @@ function writeSave() {
       gift: state.gift,
       season: state.season,
       seasonT: state.seasonT,
+      tutorial: state.tutorial,
+      lastBonus: state.lastBonus,
+      daily: state.daily,
+      refreshAt: state.refreshAt,
       weather: state.weather,
       settings: state.settings,
       zones: ZONES.map((z) => z.open),
@@ -2493,6 +2575,10 @@ function loadSave() {
   // The real calendar decides the season, so a December save opens in winter.
   state.season = realSeason();
   state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
+  state.tutorial = typeof s.tutorial === 'number' ? s.tutorial : 0;
+  state.lastBonus = typeof s.lastBonus === 'string' ? s.lastBonus : '';
+  state.daily = s.daily && typeof s.daily === 'object' ? s.daily : null;
+  state.refreshAt = typeof s.refreshAt === 'number' ? s.refreshAt : 0;
   pendingRemovedSite = Array.isArray(s.removedSite) ? s.removedSite : [];
   applyWeather(state.weather.kind);
   Object.assign(state.settings, s.settings || {});
@@ -2524,7 +2610,176 @@ function loadSave() {
   }
 }
 
-// Start ---------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Ежедневные задания, обучение, сезон и технические работы.
+
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+// The day's counters start at zero and are saved with the farm.
+function dailyState() {
+  const today = todayKey();
+  if (!state.daily || state.daily.day !== today) {
+    state.daily = {
+      day: today,
+      got: { wheat: 0, egg: 0, ordersDone: 0, fed: 0, built: 0 },
+      claimed: [],
+    };
+  }
+  return state.daily;
+}
+
+function bumpDaily(key, n = 1) {
+  const daily = dailyState();
+  if (key in daily.got) daily.got[key] += n;
+}
+
+const DAILY_TASKS = [
+  { key: 'wheat', text: 'Собери 5 пшеницы', goal: 5, icon: 'wheat', reward: { coins: 60, xp: 40 } },
+  { key: 'egg', text: 'Собери 3 яйца', goal: 3, icon: 'egg', reward: { coins: 70, xp: 45 } },
+  { key: 'ordersDone', text: 'Выполни 3 заказа', goal: 3, icon: 'orders', reward: { coins: 90, xp: 60 } },
+  { key: 'fed', text: 'Покорми животных 5 раз', goal: 5, icon: 'pen', reward: { coins: 60, xp: 40 } },
+  { key: 'built', text: 'Построй 2 постройки', goal: 2, icon: 'build', reward: { coins: 80, xp: 50 } },
+];
+
+function dailyTasks() {
+  const daily = dailyState();
+  return DAILY_TASKS.map((t, index) => {
+    const got = Math.min(t.goal, daily.got[t.key] || 0);
+    return { ...t, index, got, done: got >= t.goal, claimed: daily.claimed.includes(t.key) };
+  });
+}
+
+function claimDaily(index) {
+  const task = dailyTasks()[index];
+  if (!task || !task.done || task.claimed) return;
+  dailyState().claimed.push(task.key);
+  state.res.coins += task.reward.coins;
+  addXp(task.reward.xp);
+  sfx('coin');
+  ui.toast(`Задание выполнено: +${task.reward.coins} монет`);
+  render();
+  save();
+}
+
+function renderTasksSheet() {
+  ui.renderTasks(dailyTasks(), claimDaily);
+}
+
+// The season can be chosen in the menu: it applies at once, no reload.
+function setSeason(index) {
+  const season = SEASONS[index];
+  if (!season || state.season === index) return;
+  state.season = index;
+  state.settings.season = season.id;
+  applySeason(season.id);
+  document.body.dataset.season = season.id;
+  applyWeather(weatherPick());
+  refreshWeatherChip();
+  ui.toast(`${season.icon} ${season.name}: остров переменился`);
+  sfx('level');
+  renderMenuSheet();
+  render();
+  save();
+}
+
+// The order board can be redrawn once in ORDER_REFRESH_SEC.
+function refreshOrders() {
+  if (state.refreshAt > gameTime) {
+    const left = Math.ceil((state.refreshAt - gameTime) / 60);
+    sfx('error');
+    return ui.toast(`Обновить можно через ${left} мин`);
+  }
+  state.orders = [];
+  for (let i = 0; i < ORDER_SLOTS; i++) state.orders.push(makeOrder(i));
+  state.refreshAt = gameTime + ORDER_REFRESH_SEC;
+  sfx('click');
+  ui.toast('Заказы обновлены');
+  renderOrdersSheet();
+  save();
+}
+
+// Onboarding: four steps that the player walks through by acting.
+const TUTOR = [
+  { icon: 'plot', text: 'Построй грядку: «Строить» → «Фермерство» → «Грядка моркови», затем поставь её на землю.' },
+  { icon: 'carrot', text: 'Урожай созрел: нажми на грядку и собери морковь.' },
+  { icon: 'coop', text: 'Построй курятник, купи курицу и покорми её — яйца приносят монеты.' },
+  { icon: 'orders', text: 'Открой «Заказы», сдай товары и получи монеты.' },
+];
+
+function showTutor(step) {
+  const box = document.getElementById('tutor');
+  if (!box) return;
+  state.tutorial = step;
+  if (step >= TUTOR.length) {
+    box.hidden = true;
+    ui.toast('Обучение пройдено: заказы, животные и задания ждут в меню');
+    save();
+    return;
+  }
+  const t = TUTOR[step];
+  const ico = document.getElementById('tutor-ico');
+  if (ico) ico.innerHTML = ICONS[t.icon] || ICONS.build;
+  const text = document.getElementById('tutor-text');
+  if (text) text.textContent = `Шаг ${step + 1} из ${TUTOR.length}: ${t.text}`;
+  box.hidden = false;
+  save();
+}
+
+function hideTutor() {
+  const box = document.getElementById('tutor');
+  if (box) box.hidden = true;
+}
+
+function tutorAdvance(step) {
+  if (state.tutorial === step) showTutor(step + 1);
+}
+
+// A daily bonus for coming back to the farm.
+function dailyBonus() {
+  const today = todayKey();
+  if (state.lastBonus === today) return;
+  state.lastBonus = today;
+  state.res.coins += DAILY_BONUS.coins;
+  state.energy = Math.min(maxEnergy(), state.energy + DAILY_BONUS.energy);
+  addXp(DAILY_BONUS.xp);
+  ui.toast(`Ежедневный бонус: +${DAILY_BONUS.coins} монет`);
+  sfx('level');
+  render();
+  save();
+}
+
+// Maintenance: a screen over the game, with the field and the buttons closed.
+function applyMaintenance() {
+  if (!MAINTENANCE_MODE) return;
+  document.body.classList.add('maint');
+  const box = document.getElementById('maintenance');
+  if (box) box.hidden = false;
+  const text = document.getElementById('maint-text');
+  if (text) text.textContent = MAINTENANCE_MESSAGE;
+  document.getElementById('splash')?.remove();
+}
+
+// The building under a tap, or the closest one to that point on the ground: a
+// finger is wider than a small coop, so a tap near it opens it too.
+function nearestBuildingAt(clientX, clientY) {
+  const hit = pick(clientX, clientY, ['ground']);
+  if (!hit || !hit.point) return null;
+  let best = null;
+  let bestD = Infinity;
+  for (const b of state.buildings) {
+    const d = Math.hypot(b.x - hit.point.x, b.z - hit.point.z);
+    if (d < bestD && d <= b.def.r + 1.4) {
+      bestD = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
 
 // Loading progress: the island is built in one synchronous pass, so each step sets
 // the bar and yields once, letting the browser paint it before the next step.
@@ -2565,7 +2820,7 @@ fireLight = new THREE.PointLight('#ffb469', 0, 12, 2);
 fireLight.position.set(-5, 1.4, -1);
 scene.add(fireLight);
 
-for (let i = 0; i < 3; i++) state.orders.push(makeOrder());
+for (let i = 0; i < ORDER_SLOTS; i++) state.orders.push(makeOrder(i));
 
 await loadingStep(0.6, 'Ставим дом и жителей…');
 setupStarterFarm();
@@ -2628,12 +2883,34 @@ ui.bindBuildControls({
   },
 });
 ui.bindQuestClick(() => {
-  const plot = state.buildings.find((b) => b.def.crop);
-  const b = plot || state.buildings[0];
-  goal.set(b ? b.x : -2, 0, b ? b.z : 0);
-  ui.toast(b ? 'Смотрим на ферму' : 'Пока строек нет');
+  ui.showSheet('tasks');
+  renderTasksSheet();
   sfx('click');
 });
+
+// The «?» button opens the onboarding again, and the day's tasks after it.
+document.getElementById('help')?.addEventListener('click', () => {
+  if (state.tutorial < TUTOR.length) showTutor(state.tutorial);
+  else {
+    ui.showSheet('tasks');
+    renderTasksSheet();
+  }
+  sfx('click');
+});
+document.getElementById('tutor-next')?.addEventListener('click', () => showTutor(state.tutorial + 1));
+document.getElementById('tutor-skip')?.addEventListener('click', () => {
+  state.tutorial = TUTOR.length;
+  hideTutor();
+  ui.toast('Подсказки всегда можно открыть кнопкой «?»');
+  save();
+});
+document.getElementById('orders-refresh')?.addEventListener('click', () => refreshOrders());
+document.getElementById('maint-retry')?.addEventListener('click', () => location.reload());
+
+// Первый запуск: обучение, ежедневный бонус, а при техработах — экран работ.
+applyMaintenance();
+dailyBonus();
+if (state.tutorial < TUTOR.length) showTutor(state.tutorial);
 ui.setMinimapFocus((x, z) => {
   // a tap on the map must never throw the view out into the open sea
   const lim = Math.max(14, 34 - zoom * 0.12);

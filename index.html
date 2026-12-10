@@ -78,6 +78,17 @@
     <span class="q-reward" id="q-reward"></span>
   </div>
 
+  <!-- Подсказка по базовому циклу: открывается кнопкой «?» -->
+  <button id="help" aria-label="Подсказка">?</button>
+  <div id="tutor" hidden>
+    <div class="tutor-ico" id="tutor-ico"></div>
+    <div class="tutor-text" id="tutor-text"></div>
+    <div class="tutor-actions">
+      <button id="tutor-next" class="go">Дальше</button>
+      <button id="tutor-skip" class="go ghost">Пропустить</button>
+    </div>
+  </div>
+
   <div id="info" class="sheet" hidden>
     <div class="sheet-head">
       <b id="info-title"></b>
@@ -108,7 +119,15 @@
 
   <div id="orders" class="sheet" hidden>
     <div class="sheet-head"><b>Заказы</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
-    <div class="sheet-body"><div id="order-list"></div></div>
+    <div class="sheet-body">
+      <button id="orders-refresh" class="go wide">Обновить заказы</button>
+      <div id="order-list"></div>
+    </div>
+  </div>
+
+  <div id="tasks" class="sheet" hidden>
+    <div class="sheet-head"><b>Задания дня</b><button class="x" data-close aria-label="Закрыть">✕</button></div>
+    <div class="sheet-body"><div id="task-list"></div></div>
   </div>
 
   <div id="map" class="sheet" hidden>
@@ -133,6 +152,16 @@
   <div id="weather"></div>
   <div id="toast"></div>
   <div id="fatal" hidden></div>
+
+  <!-- Технические работы: включаются флагом MAINTENANCE_MODE в src/config.js -->
+  <div id="maintenance" hidden>
+    <div class="maint-card">
+      <div class="maint-ico">🛠️</div>
+      <b>Технические работы</b>
+      <p id="maint-text"></p>
+      <button id="maint-retry">Обновить / Проверить снова</button>
+    </div>
+  </div>
 
   <nav id="tabs">
     <button data-tab="orders"><span class="ico tab" data-icon="orders"></span>Заказы</button>
