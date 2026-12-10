@@ -515,7 +515,8 @@ function buildPaths(scene) {
 
   const base = new THREE.Color(SEASON_PATH[look()]);
   const color = new THREE.Color();
-  const yAt = (x, z) => heightAt(x, z) + 0.05;
+  // the meadow has small humps, so the earth lies a hair above it, never inside
+  const yAt = (x, z) => heightAt(x, z) + 0.06;
 
   pathTileMesh = new THREE.InstancedMesh(
     new THREE.CircleGeometry(0.72, 8).rotateX(-Math.PI / 2), mat('#ffffff'), tiles.length,
