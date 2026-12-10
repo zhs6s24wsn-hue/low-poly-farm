@@ -491,88 +491,214 @@ export function applyRemovedSiteIds(ids) {
   for (const id of ids || []) removeSiteRecord(id);
 }
 
-let pathTileMesh = null; // one octagon of cleared earth per trail cell
-let pathLinkMesh = null; // the bar that joins two neighbouring cells
+let pathMesh = null; // one ribbon of packed earth for every trail on the island
 let pathScene = null;
+// Half the width of the trail. The same the whole way, so the road reads as one
+// strip and never as a string of loose parts.
+const PATH_HALF = 0.78;
 
-// The trails are built from real tiles: an octagon in every cell, plus a link
-// between the cells that touch. A link turns its ends to face its neighbours, so
-// straight runs, corners and forks all join into one road of packed warm earth
-// instead of a painted blur. Two instanced meshes, whatever the layout.
+// The cells the trails run through, snapped to the grid and free of doubles.
+function pathCells() {
+  const cells = new Map();
+  for (const t of sitePaths) {
+    if (t.removed) continue;
+    const x = Math.round(t.x);
+    const z = Math.round(t.z);
+    cells.set(`${x}:${z}`, { x, z });
+  }
+  return cells;
+}
+
+// Which cells touch which. Straight neighbours always join; two cells that only
+// meet at a corner join too, unless a cell between them already carries the road.
+function pathLinks(cells) {
+  const has = (x, z) => cells.has(`${x}:${z}`);
+  const adj = new Map();
+  for (const [key, c] of cells) {
+    const list = [];
+    for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      if (has(c.x + dx, c.z + dz)) list.push(`${c.x + dx}:${c.z + dz}`);
+    }
+    for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const ox = c.x + dx;
+      const oz = c.z + dz;
+      if (has(ox, oz) && !has(ox, c.z) && !has(c.x, oz)) list.push(`${ox}:${oz}`);
+    }
+    adj.set(key, list);
+  }
+  return adj;
+}
+
+// The road as a few runs of cells, each in the order a walk takes them: every
+// end and every fork starts a run, and a ring that is left walks round itself.
+function pathRuns(cells, adj) {
+  const used = new Set();
+  const edge = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const walk = (from, to) => {
+    const keys = [from, to];
+    used.add(edge(from, to));
+    let prev = from;
+    let cur = to;
+    while (adj.get(cur).length === 2) {
+      const next = adj.get(cur).find((n) => n !== prev && !used.has(edge(cur, n)));
+      if (!next) break;
+      used.add(edge(cur, next));
+      keys.push(next);
+      prev = cur;
+      cur = next;
+    }
+    return keys;
+  };
+  const runs = [];
+  const starts = [];
+  const rings = [];
+  for (const [key] of cells) {
+    if (adj.get(key).length === 2) rings.push(key);
+    else starts.push(key);
+  }
+  for (const key of starts) {
+    if (!adj.get(key).length) {
+      // a cell laid on its own is still the player's trail: a small pad
+      runs.push({ keys: [key], closed: false });
+      continue;
+    }
+    for (const to of adj.get(key)) {
+      if (!used.has(edge(key, to))) runs.push({ keys: walk(key, to), closed: false });
+    }
+  }
+  for (const key of rings) {
+    for (const to of adj.get(key)) {
+      if (used.has(edge(key, to))) continue;
+      const keys = walk(key, to);
+      // a ring comes back to its first cell: it is closed once, not twice
+      if (keys.length > 1 && keys[keys.length - 1] === key) keys.pop();
+      runs.push({ keys, closed: true });
+    }
+  }
+  return runs;
+}
+
+// The trails are one ribbon, not a row of tiles: the cells are walked in order,
+// and a strip of even width is drawn through them with the ground's own height,
+// so straight runs, corners and forks are one continuous road of warm earth.
 function buildPaths(scene) {
   pathScene = scene;
-  for (const m of [pathTileMesh, pathLinkMesh]) {
-    if (!m) continue;
-    scene.remove(m);
-    // the geometry is made for the trails alone; the material is shared
-    m.geometry.dispose();
+  if (pathMesh) {
+    scene.remove(pathMesh);
+    pathMesh.geometry.dispose();
   }
-  pathTileMesh = null;
-  pathLinkMesh = null;
+  pathMesh = null;
 
-  const tiles = sitePaths.filter((t) => !t.removed);
-  if (!tiles.length) return;
+  const cells = pathCells();
+  if (!cells.size) return;
+  const runs = pathRuns(cells, pathLinks(cells));
 
   const base = new THREE.Color(SEASON_PATH[look()]);
   const color = new THREE.Color();
-  // the meadow has small humps, so the earth lies a hair above it, never inside
-  const yAt = (x, z) => heightAt(x, z) + 0.06;
+  const positions = [];
+  const colors = [];
+  const index = [];
 
-  pathTileMesh = new THREE.InstancedMesh(
-    new THREE.CircleGeometry(0.72, 8).rotateX(-Math.PI / 2), mat('#ffffff'), tiles.length,
-  );
-  pathTileMesh.userData.type = 'ground';
-  pathTileMesh.userData.records = tiles;
-  tiles.forEach((t, i) => {
-    tmpQ.setFromAxisAngle(UP, t.rot);
-    tmpM.compose(tmpP.set(t.x, yAt(t.x, t.z), t.z), tmpQ, tmpS.set(1, 1, 1));
-    pathTileMesh.setMatrixAt(i, tmpM);
-    // a little grit in every cell, so the road is never one flat colour
-    color.copy(base).offsetHSL(0, 0, (hash(t.x * 3.1, t.z * 5.7) - 0.5) * 0.06);
-    pathTileMesh.setColorAt(i, color);
-  });
-  pathTileMesh.instanceMatrix.needsUpdate = true;
-  if (pathTileMesh.instanceColor) pathTileMesh.instanceColor.needsUpdate = true;
-  scene.add(pathTileMesh);
-
-  // the cells by grid position, so a neighbour is one lookup away
-  const cell = new Map();
-  for (const t of tiles) cell.set(`${Math.round(t.x)}:${Math.round(t.z)}`, t);
-  const links = [];
-  const near = (x, z) => cell.get(`${x}:${z}`) || null;
-  for (const t of tiles) {
-    const x = Math.round(t.x);
-    const z = Math.round(t.z);
-    // each straight pair counts once: only east and south are looked at
-    for (const [dx, dz] of [[1, 0], [0, 1]]) {
-      const n = near(x + dx, z + dz);
-      if (n) links.push({ a: t, b: n });
-    }
-    // a cell that only meets another corner to corner still joins on to it
-    for (const [dx, dz] of [[1, 1], [1, -1]]) {
-      if (near(x + dx, z + dz) && !near(x + dx, z) && !near(x, z + dz)) {
-        links.push({ a: t, b: near(x + dx, z + dz) });
+  // Three vertices across the trail: the trodden middle and its two edges, so
+  // the rim can be a shade darker without any texture over the geometry.
+  const emit = (stations) => {
+    if (stations.length < 2) return;
+    const start = positions.length / 3;
+    for (const st of stations) {
+      for (const [side, lift] of [[1, 0.012], [0, 0], [-1, -0.014]]) {
+        const px = st.x + st.nx * st.w * side;
+        const pz = st.z + st.nz * st.w * side;
+        positions.push(px, heightAt(px, pz) + 0.07, pz);
+        color.copy(base).offsetHSL(0, 0, lift + (hash(px * 3.7, pz * 3.1) - 0.5) * 0.05);
+        colors.push(color.r, color.g, color.b);
       }
     }
-  }
+    for (let i = 0; i < stations.length - 1; i++) {
+      const a = start + i * 3;
+      const b = a + 3;
+      index.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    }
+  };
 
-  if (!links.length) return;
-  pathLinkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.05, 1), mat('#ffffff'), links.length);
-  pathLinkMesh.userData.type = 'ground';
-  links.forEach((l, i) => {
-    const cx = (l.a.x + l.b.x) / 2;
-    const cz = (l.a.z + l.b.z) / 2;
-    const len = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
-    tmpQ.setFromAxisAngle(UP, Math.atan2(l.b.x - l.a.x, l.b.z - l.a.z));
-    // a shade over the tiles' height, so the straight bar lies on top of them
-    tmpM.compose(tmpP.set(cx, yAt(cx, cz) + 0.008, cz), tmpQ, tmpS.set(1, 1, len + 0.7));
-    pathLinkMesh.setMatrixAt(i, tmpM);
-    color.copy(base).offsetHSL(0, 0, (hash(cx * 2.3, cz * 4.1) - 0.5) * 0.05);
-    pathLinkMesh.setColorAt(i, color);
-  });
-  pathLinkMesh.instanceMatrix.needsUpdate = true;
-  if (pathLinkMesh.instanceColor) pathLinkMesh.instanceColor.needsUpdate = true;
-  scene.add(pathLinkMesh);
+  // The stations of one run: every cell gives a point and the direction across
+  // the road there. A run that really ends is rounded off; one that ends at a
+  // fork stops square, so the road it meets covers the join.
+  const stationsOf = (run, adj) => {
+    const pts = run.keys.map((k) => cells.get(k));
+    const n = pts.length;
+    if (n === 1) {
+      const p = pts[0];
+      return [
+        { x: p.x - PATH_HALF * 0.9, z: p.z, nx: 0, nz: 1, w: PATH_HALF * 0.45 },
+        { x: p.x - PATH_HALF * 0.45, z: p.z, nx: 0, nz: 1, w: PATH_HALF },
+        { x: p.x + PATH_HALF * 0.45, z: p.z, nx: 0, nz: 1, w: PATH_HALF },
+        { x: p.x + PATH_HALF * 0.9, z: p.z, nx: 0, nz: 1, w: PATH_HALF * 0.45 },
+      ];
+    }
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const a = i > 0 ? pts[i - 1] : run.closed ? pts[n - 1] : null;
+      const b = i < n - 1 ? pts[i + 1] : run.closed ? pts[0] : null;
+      let dx = 0;
+      let dz = 0;
+      if (b) { dx += b.x - p.x; dz += b.z - p.z; }
+      if (a) { dx += p.x - a.x; dz += p.z - a.z; }
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      // at a corner the mitre holds both edges the same distance apart, so the
+      // road keeps its width through the turn instead of pinching
+      let m = 1;
+      if (a && b) {
+        const back = Math.hypot(p.x - a.x, p.z - a.z) || 1;
+        const bn = -(p.z - a.z) / back;
+        const bz = (p.x - a.x) / back;
+        m = Math.min(1.6, 1 / Math.max(0.6, Math.abs(bn * nx + bz * nz)));
+      }
+      list.push({ x: p.x, z: p.z, nx, nz, w: PATH_HALF * m });
+    }
+    // a ring meets itself again, so there is no end to round off
+    if (run.closed) {
+      list.push({ ...list[0] });
+      return list;
+    }
+    const dir = (end, inner) => {
+      let dx = end.x - inner.x;
+      let dz = end.z - inner.z;
+      const len = Math.hypot(dx, dz) || 1;
+      return [dx / len, dz / len];
+    };
+    const tip = (end, inner) => {
+      const [dx, dz] = dir(end, inner);
+      return [
+        { x: end.x + dx * PATH_HALF * 0.95, z: end.z + dz * PATH_HALF * 0.95, nx: end.nx, nz: end.nz, w: PATH_HALF * 0.4 },
+        { x: end.x + dx * PATH_HALF * 0.5, z: end.z + dz * PATH_HALF * 0.5, nx: end.nx, nz: end.nz, w: PATH_HALF * 0.85 },
+      ];
+    };
+    // at a fork the road reaches through the join, under the arm it meets
+    const join = (end, inner) => {
+      const [dx, dz] = dir(end, inner);
+      return { x: end.x + dx * PATH_HALF * 0.72, z: end.z + dz * PATH_HALF * 0.72, nx: end.nx, nz: end.nz, w: PATH_HALF };
+    };
+    const open = (key) => adj.get(key).length <= 1;
+    const head = open(run.keys[0]) ? tip(list[0], list[1]) : [join(list[0], list[1])];
+    const tail = open(run.keys[n - 1]) ? tip(list[n - 1], list[n - 2]).reverse() : [join(list[n - 1], list[n - 2])];
+    return [...head, ...list, ...tail];
+  };
+
+  for (const run of runs) emit(stationsOf(run, adj));
+  if (!index.length) return;
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  pathMesh = new THREE.Mesh(geometry, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }));
+  pathMesh.userData.type = 'ground';
+  pathMesh.receiveShadow = true;
+  scene.add(pathMesh);
 }
 
 export function buildSiteProps(scene) {
@@ -890,15 +1016,16 @@ export function worldSnapshot() {
 }
 
 export function buildWorld(scene) {
-  // The island comes with a small network of trails: a main path from the porch
-  // to the shore, a fork to the vegetable beds and a branch to the build yard.
+  // The island comes with one trail: a main road from the porch, past the beds
+  // and out to the middle of the clearing, with two clear forks. Every cell
+  // touches the next one, so the road is joined from end to end.
   const trail = [
-    // main: house -> shore
-    [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 1], [4, 2], [5, 3],
-    // fork to the beds
-    [-1, 1], [-1, 2], [-2, 2], [-3, 2],
-    // short branch to the coop yard
-    [1, -1], [2, -1],
+    // main: porch -> beds -> the middle of the clearing
+    [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [1, 1], [1, 2], [2, 3], [3, 3],
+    // fork to the vegetable beds
+    [-1, -1], [-1, -2], [-2, -2], [-3, -2],
+    // fork to the coop yard
+    [2, 1], [3, 1],
   ];
   for (const [x, z] of trail) addPathTile(x, z, 0);
   buildGround(scene);

@@ -2254,18 +2254,6 @@ function placeDecor(obj, x, z, rot, type) {
   return obj;
 }
 
-// A worn trail: path tiles are collected and drawn in one instanced mesh.
-// Each tile gets a stable id, so a removed tile stays removed after a reload.
-function pathLine(name, x1, z1, x2, z2) {
-  const len = Math.hypot(x2 - x1, z2 - z1);
-  const n = Math.max(1, Math.round(len / 1.2));
-  const rot = Math.atan2(-(z2 - z1), x2 - x1);
-  for (let i = 0; i <= n; i++) {
-    const k = i / n;
-    addPathTile(x1 + (x2 - x1) * k, z1 + (z2 - z1) * k, rot, i % 3 === 0 ? 1 : 0, `${name}-${i}`);
-  }
-}
-
 // A line of fence posts and rails, also instanced, with stable ids.
 function fenceLine(name, x1, z1, x2, z2) {
   const len = Math.hypot(x2 - x1, z2 - z1);
@@ -2315,8 +2303,10 @@ function updateGhost() {
 
 // Farmhands walk the trails of the starting valley, so nobody crosses a fence.
 const VILLAGER_ROUTE = [
-  { x: -3, z: 0 }, { x: -1, z: 0 }, { x: 1, z: 0 }, { x: 3, z: 1 },
-  { x: 5, z: 3 }, { x: 2, z: 0 }, { x: -1, z: 2 }, { x: -1, z: 0 },
+  { x: -3, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 0 }, { x: 1, z: 0 }, { x: 1, z: 1 },
+  { x: 1, z: 2 }, { x: 2, z: 3 }, { x: 3, z: 3 }, { x: 1, z: 2 }, { x: 1, z: 1 },
+  { x: 2, z: 1 }, { x: 3, z: 1 }, { x: 1, z: 1 }, { x: -1, z: -1 }, { x: -2, z: -2 },
+  { x: -3, z: -2 }, { x: -2, z: -2 }, { x: -1, z: -1 }, { x: -1, z: 0 },
 ];
 
 function spawnVillager(routes = VILLAGER_ROUTE) {
