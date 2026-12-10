@@ -19,7 +19,8 @@ const SEASON_GRASS = {
   spring: ['#9ac95c', '#8abc50', '#a8d268', '#7cae46'],
   summer: GRASS,
   autumn: ['#b9a349', '#a68f3d', '#c4ad57', '#8f7a35'],
-  winter: ['#e9efec', '#dde6e3', '#f3f7f5', '#d3dfdc'],
+  // winter grass stays green and cold under the snow, so white patches show on it
+  winter: ['#8fa46a', '#81985f', '#9bb073', '#6f8752'],
 };
 const SEASON_CROWNS = {
   spring: {
@@ -201,6 +202,12 @@ function colorAt(cx, cz, c) {
   const cover = pathCover(cx, cz);
   if (cover > 0.01) {
     c.lerp(mixA.set(s === 'winter' ? '#c3a97e' : '#c2a273'), cover * cover);
+  }
+  // In winter the snow lies in small, crisp patches, so green grass shows between
+  if (s === 'winter') {
+    const patch = Math.sin(cx * 0.9 + cz * 0.55 + 1.7) * Math.sin(cx * 0.62 - cz * 0.78 + 0.6);
+    const snow = Math.min(1, Math.max(0, (patch - 0.22) / 0.4));
+    c.lerp(mixB.set('#f2f7f4'), snow);
   }
   return c;
 }
@@ -696,8 +703,8 @@ function paintSeason() {
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
   }
-  // Snow buries the meadow and whitens the stones along with it.
-  for (const m of meadowLayers) m.mesh.count = s === 'winter' ? 0 : m.placed;
+  // Snow lies in patches over the meadow, so the grass still shows through it.
+  for (const m of meadowLayers) m.mesh.count = m.placed;
   if (rockLayer) rockLayer.material.color.set(s === 'winter' ? '#e4eae7' : '#9b9690');
   // A filled cove is dry land like the meadow: it wears the same shades.
   for (const disc of zoneDiscs) disc.material = mat(SEASON_GRASS[s][0]);
@@ -732,14 +739,7 @@ export function worldSnapshot() {
 }
 
 export function buildWorld(scene) {
-  // The island comes with trails of its own: cleared brown earth, easy to walk
-  // on. The tiles touch, so the band is unbroken, and the player can lengthen
-  // them or take them away later.
-  const trail = [
-    [-3, 1], [-2, 1], [-1, 1], [0, 1], [1, 2], [2, 2], [3, 2], [4, 3],
-    [-1, 2], [0, 3], [1, 4],
-  ];
-  for (const [x, z] of trail) addPathTile(x, z, 0);
+  // The island starts without a single trail: the player lays them where wanted.
   buildGround(scene);
   buildWater(scene);
 

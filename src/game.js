@@ -199,17 +199,28 @@ function costText(cost) {
 function spend(cost) {
   for (const [k, v] of Object.entries(cost)) state.res[k] -= v;
 }
+let overflowToastAt = 0;
+
 function addRes(key, n) {
   if (key === 'coins') {
     state.res.coins += n;
     return;
   }
+  // A full barn must never stop the game: what does not fit is sold for coins,
+  // so gathering, harvesting and building keep working at any time.
   const free = storageCapacity() - usedSpace();
-  if (free <= 0) {
-    ui.toast('Склад полон');
-    return;
+  const got = Math.max(0, Math.min(n, free));
+  state.res[key] += got;
+  const extra = n - got;
+  if (extra > 0) {
+    const coins = Math.round(extra * (ITEM_VALUE[key] || 1));
+    state.res.coins += coins;
+    if (coins > 0 && gameTime - overflowToastAt > 3) {
+      overflowToastAt = gameTime;
+      ui.toast(`Склад полон: излишек продан за ${coins} монет`);
+      sfx('coin');
+    }
   }
-  state.res[key] += Math.min(n, free);
 }
 function gain(key, n, pos) {
   addRes(key, n);
