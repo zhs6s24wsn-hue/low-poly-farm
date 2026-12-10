@@ -42,6 +42,39 @@ const geo = {
 };
 const aoMat = new THREE.MeshBasicMaterial({ color: '#2a1e10', transparent: true, opacity: 0.2, depthWrite: false });
 
+// A small tileable grain, drawn once on a canvas: the ground and the water read
+// as surfaces with a little relief instead of flat colour.
+let grain = null;
+export function grainTexture(repeat = 24) {
+  if (!grain) {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    let seed = 7;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let i = 0; i < size * size; i++) {
+      const v = 140 + Math.floor(rnd() * 115);
+      img.data[i * 4] = v;
+      img.data[i * 4 + 1] = v;
+      img.data[i * 4 + 2] = v;
+      img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    grain = new THREE.CanvasTexture(canvas);
+    grain.wrapS = THREE.RepeatWrapping;
+    grain.wrapT = THREE.RepeatWrapping;
+    grain.colorSpace = THREE.SRGBColorSpace;
+  }
+  grain.repeat.set(repeat, repeat);
+  return grain;
+}
+
 export function part(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x, y, z);

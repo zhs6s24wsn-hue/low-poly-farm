@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  mat, wind, windMat, createTree, createPalm, createStone, createBoulder, createPebbles,
+  mat, wind, windMat, grainTexture, createTree, createPalm, createStone, createBoulder, createPebbles,
   createReeds, createBush, createFlowers, createGrassTuft, createMushroom, createZoneSign,
 } from './models.js';
 
@@ -271,7 +271,7 @@ export function repaintGround() {
 export function buildMeadow(scene) {
   const layers = [
     { geometry: new THREE.ConeGeometry(0.06, 0.42, 4), n: 1300, colors: ['#6f9e3c', '#7fab3e', '#8fb74a', '#a7c84f'], y: 0.18, scale: [0.9, 1.7], base: '#ffffff' },
-    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 240, colors: ['#ffd34d', '#f7a8c4', '#fff0c0'], y: 0.26, scale: [0.7, 1.1] },
+    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 420, colors: ['#ffd34d', '#f76d9c', '#fff0c0', '#f79a4a'], y: 0.26, scale: [0.8, 1.2] },
     { geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 120, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.8, 1.2] },
   ];
   const m = new THREE.Matrix4();
@@ -324,7 +324,13 @@ function buildGround(scene) {
 
   const ground = new THREE.Mesh(
     groundGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.95,
+      // a canvas grain gives the meadow a little relief without any texture file
+      bumpMap: grainTexture(30),
+      bumpScale: 0.045,
+    })
   );
   ground.receiveShadow = true;
   ground.userData.type = 'ground';
@@ -340,25 +346,39 @@ function buildWater(scene) {
   const geometry = new THREE.PlaneGeometry(2000, 2000, 60, 60).rotateX(-Math.PI / 2);
   const pos = geometry.attributes.position;
   const colors = new Float32Array(pos.count * 3);
+  const foam = new Float32Array(pos.count);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
-    const t = Math.min(1, Math.abs(coastDist(pos.getX(i), pos.getZ(i))) / 10);
+    const d = coastDist(pos.getX(i), pos.getZ(i));
+    const t = Math.min(1, Math.abs(d) / 10);
     if (t < 0.5) c.copy(SHALLOW).lerp(MID, t * 2);
     else c.copy(MID).lerp(DEEP, (t - 0.5) * 2);
     colors.set([c.r, c.g, c.b], i * 3);
+    // foam lives at the waterline and fades a couple of units out
+    foam[i] = Math.max(0, 1 - Math.abs(d) / 2.6);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aFoam', new THREE.BufferAttribute(foam, 1));
 
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true, flatShading: true, transparent: true, opacity: 0.82, roughness: 0.3,
+    vertexColors: true, flatShading: true, transparent: true, opacity: 0.82, roughness: 0.24,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = waterTime;
-    shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+    shader.vertexShader = 'uniform float uTime;\nattribute float aFoam;\nvarying float vFoam;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
+      vFoam = aFoam;
       transformed.y += 0.05 * sin(transformed.x * 0.45 + uTime * 1.1) * cos(transformed.z * 0.4 + uTime * 0.8);
       transformed.y += 0.022 * sin(transformed.x * 1.1 - uTime * 1.6 + transformed.z * 0.7);`
+    );
+    // the shore gets a soft white foam line that moves with the waves
+    shader.fragmentShader = 'uniform float uTime;\nvarying float vFoam;\n' + shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+      float foamRipple = 0.6 + 0.4 * sin(vFoam * 26.0 + uTime * 1.6);
+      float foamBand = smoothstep(0.4, 0.95, vFoam) * foamRipple;
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.96, 0.99, 1.0), foamBand * 0.85);`
     );
   };
 
@@ -681,6 +701,31 @@ function buildInstances(scene) {
   for (const s of stoneData) {
     pushInstance(rocks, s, s.x, 0.3 * s.s, s.z, s.s, s.s * 0.8, s.s, s.rot, null);
   }
+
+  // Baked contact shadows under the forest and the stones: one instanced layer
+  // of soft dark discs, so every prop sits on the meadow instead of floating.
+  const discGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
+  const discMat = mat('#2a1e10', { transparent: true, opacity: 0.2, depthWrite: false });
+  const contact = new THREE.InstancedMesh(discGeo, discMat, treeData.length + stoneData.length);
+  contact.castShadow = false;
+  contact.receiveShadow = false;
+  contact.renderOrder = -1;
+  tmpQ.identity();
+  let placedShadows = 0;
+  for (const t of treeData) {
+    const r = 0.8 * t.s;
+    tmpM.compose(tmpP.set(t.x, 0.03, t.z), tmpQ, tmpS.set(r, 1, r));
+    contact.setMatrixAt(placedShadows++, tmpM);
+  }
+  for (const s of stoneData) {
+    const r = 0.6 * s.s;
+    tmpM.compose(tmpP.set(s.x, 0.03, s.z), tmpQ, tmpS.set(r, 1, r));
+    contact.setMatrixAt(placedShadows++, tmpM);
+  }
+  contact.count = placedShadows;
+  contact.instanceMatrix.needsUpdate = true;
+  scene.add(contact);
+  instanceMeshes.push(contact);
 
   for (const mesh of instanceMeshes) {
     mesh.instanceMatrix.needsUpdate = true;
