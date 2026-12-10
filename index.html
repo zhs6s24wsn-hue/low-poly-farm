@@ -210,10 +210,8 @@
       const season = month === 11 || month < 2 ? 3 : month < 5 ? 0 : month < 8 ? 1 : 2;
       const splash = document.getElementById('splash');
       if (!splash) return;
-      const [id, label] = names[season] || names[1];
+      const [id] = names[season] || names[1];
       splash.dataset.season = id;
-      const sub = splash.querySelector('.splash-sub');
-      if (sub) sub.textContent = `${label} · Подготовка фермы…`;
     })();
   </script>
   <script type="module" src="./src/game.js"></script>

@@ -204,6 +204,16 @@ function canAfford(cost) {
 function costText(cost) {
   return Object.entries(cost).map(([k, v]) => `${v} ${RES[k].name}`).join(', ');
 }
+
+// A farm level never locks the game: a blueprint or an animal above the level
+// can still be taken at once, for half again the coins.
+function earlyCost(cost, level) {
+  if (!level || state.level >= level) return cost;
+  const out = { ...cost };
+  if (out.coins) out.coins = Math.round(out.coins * 1.5);
+  else out.coins = Math.max(10, Math.round((cost.wood || 0) / 2));
+  return out;
+}
 function spend(cost) {
   for (const [k, v] of Object.entries(cost)) state.res[k] -= v;
 }
@@ -343,7 +353,7 @@ function addBuilding(id, x, z, saved) {
 function canPlaceAt(x, z) {
   const def = BUILD[buildKind];
   if (countKind(buildKind) >= def.max) return false;
-  if (!canAfford(def.levels[0].cost)) return false;
+  if (!canAfford(earlyCost(def.levels[0].cost, UNLOCK[buildKind])) return false;
   return canBuild(x, z, def.r);
 }
 
@@ -351,13 +361,14 @@ function placeBuilding() {
   if (!hasMarker) return ui.toast('Сначала выбери место на земле');
   const def = BUILD[buildKind];
   if (countKind(buildKind) >= def.max) return ui.toast(`Больше нельзя: ${def.name}`);
-  if (!canAfford(def.levels[0].cost)) return ui.toast(`Нужно ${costText(def.levels[0].cost)}`);
+  const cost = earlyCost(def.levels[0].cost, UNLOCK[buildKind]);
+  if (!canAfford(cost)) return ui.toast(`Нужно ${costText(cost)}`);
 
   // Trails and fences are laid, not built: they go straight into the site props.
   if (buildKind === 'path' || buildKind === 'fence') {
     const x = marker.position.x;
     const z = marker.position.z;
-    spend(def.levels[0].cost);
+    spend(cost);
     if (buildKind === 'path') addPathTile(x, z, buildRot);
     else addFenceSegment(x, z, buildRot);
     buildSiteProps(scene);
@@ -374,7 +385,7 @@ function placeBuilding() {
     sfx('error');
     return;
   }
-  spend(def.levels[0].cost);
+  spend(cost);
   const b = addBuilding(buildKind, marker.position.x, marker.position.z, { rot: buildRot });
   if (buildKind === 'cottage') {
     for (let i = 0; i < 2; i++) spawnVillager();
@@ -500,11 +511,11 @@ function openBuilding(b) {
     const d = levelDef(b);
     lines.push(['Животные', `${animals.length} / ${d.cap}`]);
     lines.push(['Продукт', RES[ANIMALS[kind].product].name]);
+    const early = state.level < ANIMALS[kind].level;
+    const cost = early ? Math.round(ANIMALS[kind].cost * 1.5) : ANIMALS[kind].cost;
     actions.push({
-      label: state.level < ANIMALS[kind].level
-        ? `Нужен ${ANIMALS[kind].level} уровень фермы`
-        : `Купить ${ANIMALS[kind].name.toLowerCase()} — ${ANIMALS[kind].cost} монет`,
-      enabled: state.level >= ANIMALS[kind].level && animals.length < d.cap && state.res.coins >= ANIMALS[kind].cost,
+      label: `Купить ${ANIMALS[kind].name.toLowerCase()} — ${cost} монет${early ? ` (раньше ${ANIMALS[kind].level} ур.)` : ''}`,
+      enabled: animals.length < d.cap && state.res.coins >= cost,
       onClick: () => buyAnimal(b, kind),
     });
     actions.push({
@@ -695,15 +706,13 @@ function harvestPlot(b) {
 
 function buyAnimal(b, kind) {
   const def = ANIMALS[kind];
-  if (state.level < def.level) {
+  // An animal above the farm level can be taken at once, for half more coins.
+  const cost = state.level < def.level ? Math.round(def.cost * 1.5) : def.cost;
+  if (state.res.coins < cost) {
     sfx('error');
-    return ui.toast(`Нужен ${def.level} уровень фермы`);
+    return ui.toast(`Не хватает монет: нужно ${cost}`);
   }
-  if (state.res.coins < def.cost) {
-    sfx('error');
-    return ui.toast('Не хватает монет');
-  }
-  state.res.coins -= def.cost;
+  state.res.coins -= cost;
   const x = b.x + (Math.random() - 0.5) * 1.6;
   const z = b.z + (Math.random() - 0.5) * 1.6;
   spawnAnimal(kind, x, z, b.mesh.uuid);
@@ -872,16 +881,14 @@ function unlockZone(i) {
     ui.showSheet(null);
     return;
   }
-  if (zn.level && state.level < zn.level) {
+  // An early zone is not locked: it costs half again the coins.
+  const cost = earlyCost(zn.cost, zn.level || 1);
+  if (!canAfford(cost)) {
     sfx('error');
-    return ui.toast(`Нужен ${zn.level} уровень фермы`);
-  }
-  if (!canAfford(zn.cost)) {
-    sfx('error');
-    return ui.toast(`Нужно ${costText(zn.cost)}`);
+    return ui.toast(`Нужно ${costText(cost)}`);
   }
   if (!payEnergy(ENERGY_COST.zone)) return;
-  spend(zn.cost);
+  spend(cost);
   const props = openZone(scene, i);
   for (const obj of props) {
     if (obj.parts) {
@@ -1032,17 +1039,19 @@ function renderBuildSheet() {
   const options = Object.entries(BUILD)
     .filter(([, d]) => d.cat === buildCat)
     .map(([id, d]) => {
-      const locked = UNLOCK[id] > state.level;
+      // An early blueprint is not locked: it is offered for half again the coins.
+      const early = UNLOCK[id] > state.level;
+      const cost = earlyCost(d.levels[0].cost, UNLOCK[id]);
       return {
         id,
         name: d.name,
         icon: d.icon,
         bonus: bonusText(id, d),
-        locked,
-        costText: locked
-          ? `откроется на ${UNLOCK[id]} ур.`
-          : countKind(id) >= d.max ? `построено ${countKind(id)}/${d.max}` : costText(d.levels[0].cost),
-        afford: !locked && canAfford(d.levels[0].cost),
+        locked: early,
+        costText: countKind(id) >= d.max
+          ? `построено ${countKind(id)}/${d.max}`
+          : early ? `${costText(cost)} (раньше ${UNLOCK[id]} ур.)` : costText(d.levels[0].cost),
+        afford: canAfford(cost) && countKind(id) < d.max,
       };
     });
   if (options.length && !options.some((o) => o.id === buildKind && !o.locked)) {
@@ -1065,16 +1074,12 @@ function renderBuildSheet() {
       yardMode = false;
       buildCat = cat;
       pickedOption = false;
-      const first = Object.entries(BUILD).find(([id, d]) => d.cat === cat && UNLOCK[id] <= state.level);
+      const first = Object.entries(BUILD).find(([id, d]) => d.cat === cat) || null;
       if (first) buildKind = first[0];
       renderBuildSheet();
       showMarkerIfPossible();
     },
     onPick: (id) => {
-      if (UNLOCK[id] > state.level) {
-        sfx('error');
-        return ui.toast(`Нужен ${UNLOCK[id]} уровень фермы`);
-      }
       buildKind = id;
       pickedOption = true;
       renderBuildSheet();
@@ -2277,7 +2282,12 @@ function keepOutOfPlots(mesh) {
 const infoEl = document.getElementById('info');
 
 function updateBadges() {
-  const hidden = Boolean(ui.currentSheet()) || !infoEl.hidden;
+  // While the view eases after a pan, zoom or turn, the labels wait: a label
+  // that is re-projected every half tile reads as a shaking one.
+  const settled = target.distanceToSquared(goal) < 0.0004
+    && Math.abs(yawGoal - camYaw) < 0.001
+    && Math.abs(pitchGoal - camPitch) < 0.001;
+  const hidden = Boolean(ui.currentSheet()) || !infoEl.hidden || !settled;
   if (hidden) {
     // nothing of the map is visible: no label has to be placed at all
     for (const el of badges.values()) el.style.display = 'none';
@@ -2707,6 +2717,8 @@ const TUTOR = [
   { icon: 'carrot', text: 'Урожай созрел: нажми на грядку и собери морковь.' },
   { icon: 'coop', text: 'Построй курятник, купи курицу и покорми её — яйца приносят монеты.' },
   { icon: 'orders', text: 'Открой «Заказы», сдай товары и получи монеты.' },
+  { icon: 'mood', text: 'Задания дня — в карточке под часами: за них дают монеты и опыт.' },
+  { icon: 'coin', text: 'В «Меню» можно выбрать сезон острова и включить звук.' },
 ];
 
 function showTutor(step) {
@@ -2789,9 +2801,7 @@ function loadingStep(p, text) {
   const splash = document.getElementById('splash');
   if (splash) {
     splash.querySelector('.splash-bar i').style.width = `${Math.round(p * 100)}%`;
-    // the season stays in the card, so the winter art is not overwritten by a step
-    const s = seasonDef();
-    splash.querySelector('.splash-sub').textContent = `${s.icon} ${s.name} · ${text}`;
+    splash.querySelector('.splash-sub').textContent = text;
   }
   return new Promise((done) => setTimeout(done, 16));
 }
