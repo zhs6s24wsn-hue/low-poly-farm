@@ -2743,6 +2743,8 @@ function dailyBonus() {
   if (state.lastBonus === today) return;
   state.lastBonus = today;
   state.res.coins += DAILY_BONUS.coins;
+  // a couple of free seeds, so the farm can never be stuck without crops
+  state.res.wheat += FREE_SEEDS;
   state.energy = Math.min(maxEnergy(), state.energy + DAILY_BONUS.energy);
   addXp(DAILY_BONUS.xp);
   ui.toast(`Ежедневный бонус: +${DAILY_BONUS.coins} монет`);
