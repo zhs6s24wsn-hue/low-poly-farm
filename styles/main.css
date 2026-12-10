@@ -2992,3 +2992,31 @@ body[data-weather="snow"] #weather {
   background-size: 62px 80px;
   animation: snow-fall 10s linear infinite;
 }
+
+
+/* Snow on the screen: two soft layers of different size and speed, so it reads */
+/* as falling flakes rather than a regular grid, and it never turns with the map. */
+body[data-weather="snow"] #weather {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 62%);
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.55) 1.2px, transparent 1.7px),
+    radial-gradient(rgba(255, 255, 255, 0.35) 0.9px, transparent 1.4px);
+  background-size: 92px 118px, 57px 73px;
+  background-position: 0 0, 29px 41px;
+  animation: snow-screen-fall 6s linear infinite;
+}
+
+@keyframes snow-screen-fall {
+  from { background-position: 0 0, 29px 41px; }
+  to { background-position: 92px 118px, 86px 114px; }
+}
+
+/* The development map never overflows its sheet */
+#minimap {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+  display: block;
+  margin: 0 auto 6px;
+}

@@ -1833,8 +1833,9 @@ function markerUnderCrosshair() {
   if (!marker) return;
   ray.setFromCamera(centerNdc, camera);
   if (!ray.ray.intersectPlane(groundPlane, groundHit)) return;
-  const x = Math.round(groundHit.x * 2) / 2;
-  const z = Math.round(groundHit.z * 2) / 2;
+  // Whole tiles, so a trail laid tile by tile joins without a half-tile step.
+  const x = Math.round(groundHit.x);
+  const z = Math.round(groundHit.z);
   if (hasMarker && x === marker.position.x && z === marker.position.z) return;
   moveMarker(x, z);
   ui.setPlaceEnabled(canPlaceAt(x, z));

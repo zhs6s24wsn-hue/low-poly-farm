@@ -428,9 +428,9 @@ export function buildSiteProps(scene) {
 
   const paths = pathTiles.filter((t) => !t.removed);
   if (paths.length) {
-    // A trail is bare, light earth: a thin flat square that joins its neighbours
-    // in any rotation, with no planks or kerbs on it.
-    const geoPath = new THREE.BoxGeometry(1.8, 0.04, 1.8);
+    // A trail is bare, light earth: flat squares that overlap a little, so
+    // straight and turned runs both read as one continuous band, no planks.
+    const geoPath = new THREE.BoxGeometry(1.3, 0.04, 1.3);
     const mesh = new THREE.InstancedMesh(geoPath, mat('#ffffff'), paths.length);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -446,7 +446,7 @@ export function buildSiteProps(scene) {
       tmpM.compose(tmpP.set(t.x, y, t.z), tmpQ, tmpS.set(1, 1, 1));
       mesh.setMatrixAt(i, tmpM);
       color.set(t.kind === 1 ? '#e9dbb8' : '#e1cfa8');
-      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.025);
+      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.01);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;
