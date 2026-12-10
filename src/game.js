@@ -9,7 +9,7 @@ import * as M from './models.js';
 import {
   buildWorld, animateWorld, openZone, canBuild, addBlocker, removeBlocker, worldSnapshot, coastDist, ZONES,
   instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addFenceSegment, buildSiteProps, buildMeadow, clearGrassAt,
-  applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear,
+  applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear, sproutTree,
 } from './world.js';
 import * as ui from './ui.js';
 import { fillIcons, ICONS } from './icons.js';
@@ -29,7 +29,7 @@ const OFFSET = new THREE.Vector3(20, 22, 20);
 const SUN_OFFSET = new THREE.Vector3(-12, 24, 10);
 const PITCH = Math.sin(Math.atan2(OFFSET.y, Math.hypot(OFFSET.x, OFFSET.z)));
 const NAMES = ['Марта', 'Игнат', 'Лука', 'Вера', 'Тимка', 'Соня', 'Прохор', 'Ника'];
-const ENERGY_COST = { tree: 2, stone: 3, harvest: 1, feed: 1, collect: 1, craft: 2, build: 3, zone: 8 };
+const ENERGY_COST = { tree: 1, stone: 2, harvest: 1, feed: 1, collect: 1, craft: 2, build: 3, zone: 8 };
 const XP = { gather: 2, harvest: 5, craft: 6, product: 8, order: 15, build: 8, upgrade: 12, zone: 20 };
 
 function freshState() {
@@ -198,7 +198,9 @@ function popMax() {
   return state.house + 1 + cottages;
 }
 function storageCapacity() {
-  return 300 + BARN_CAP[state.research.barn]
+  // 400 units before research and storages: enough for a farm that gathers wood,
+  // stone, crops and the goods of its animals at the same time.
+  return 400 + BARN_CAP[state.research.barn]
     + state.buildings.filter((b) => b.id === 'storage')
       .reduce((sum, b) => sum + levelDef(b).cap, 0);
 }
@@ -257,25 +259,54 @@ function unlockedGoods() {
 }
 let overflowToastAt = 0;
 
+// The farm is built from these: they are never sold off to make room, so a barn
+// that is full can always be spent on a building.
+const BUILD_MATERIALS = ['wood', 'stone', 'planks', 'cutStone'];
+
+// Makes room for n of a good by selling what the barn can spare: the cheapest
+// goods first, and never the materials a farm is built from. Returns the coins.
+function makeRoom(n, keep) {
+  let coins = 0;
+  const order = STORE_KEYS
+    .filter((k) => k !== keep && !BUILD_MATERIALS.includes(k) && state.res[k] > 0)
+    .sort((a, b) => (ITEM_VALUE[a] || 1) - (ITEM_VALUE[b] || 1));
+  for (const k of order) {
+    const free = storageCapacity() - usedSpace();
+    if (free >= n) break;
+    const take = Math.min(state.res[k], n - free);
+    if (take <= 0) continue;
+    state.res[k] -= take;
+    coins += Math.round(take * (ITEM_VALUE[k] || 1));
+  }
+  return coins;
+}
+
 function addRes(key, n) {
   if (key === 'coins') {
     state.res.coins += n;
     return;
   }
-  // A full barn must never stop the game: what does not fit is sold for coins,
-  // so gathering, harvesting and building keep working at any time.
-  const free = storageCapacity() - usedSpace();
-  const got = Math.max(0, Math.min(n, free));
+  // A full barn must never stop the game. Room is made by selling the goods a
+  // farm cannot build from, and wood, stone, planks and cut stone always fit, so
+  // a tree that is felled brings wood the farm can build with.
+  let coins = 0;
+  const room = Math.max(0, storageCapacity() - usedSpace());
+  if (n > room) coins += makeRoom(n - room, key);
+  let got = Math.min(n, Math.max(0, storageCapacity() - usedSpace()));
+  if (BUILD_MATERIALS.includes(key)) got = n;
   state.res[key] += got;
-  const extra = n - got;
-  if (extra > 0) {
-    const coins = Math.round(extra * (ITEM_VALUE[key] || 1));
-    state.res.coins += coins;
-    if (coins > 0 && gameTime - overflowToastAt > 3) {
-      overflowToastAt = gameTime;
-      ui.toast(`Склад полон: излишек продан за ${coins} монет`);
-      sfx('coin');
-    }
+  const rest = n - got;
+  let sold = 0;
+  if (rest > 0) sold = Math.round(rest * (ITEM_VALUE[key] || 1));
+  // the goods sold to make room and the ones that did not fit pay the same way
+  coins += sold;
+  if (coins > 0) state.res.coins += coins;
+  if (coins > 0 && gameTime - overflowToastAt > 3) {
+    overflowToastAt = gameTime;
+    ui.toast(sold > 0
+      ? `Склад полон: продано ${rest} × ${RES[key].name} за ${coins} монет`
+      : `Склад полон: лишнее продано за ${coins} монет`);
+    sfx('coin');
   }
 }
 function gain(key, n, pos) {
@@ -1777,14 +1808,18 @@ function gather(rec) {
   const isTree = rec.type === 'tree';
   const big = rec.s > 1.05;
   const cost = isTree ? (big ? ENERGY_COST.tree + 1 : ENERGY_COST.tree) : ENERGY_COST.stone;
-  const amount = isTree ? (big ? 6 : 3) : 2;
+  // a big tree gives a bigger load, so a barn fills with wood and not with trips
+  const amount = isTree ? (big ? 7 : 4) : 2;
   const pos = new THREE.Vector3(x, 1.2, z);
   if (!payEnergy(cost, pos)) return;
   gain(isTree ? 'wood' : 'stone', amount, pos);
   addXp(XP.gather, pos);
   burst(pos, isTree ? 'leaf' : 'dust', isTree ? 10 : 8);
   sfx(isTree ? 'chop' : 'mine');
-  removeWorldObject(rec, isTree ? 70 : 95);
+  removeWorldObject(rec, isTree ? 20 : 26);
+  // the wood of the island is not spent for good: a young tree grows near the
+  // felled one, so the forest is always there for the next load
+  if (isTree && Math.random() < 0.65) sproutTree(x, z);
   render();
   save();
 }

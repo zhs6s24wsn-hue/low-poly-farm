@@ -824,6 +824,88 @@ function layer(scene, geometry, color, records, castShadow, capacity) {
   return mesh;
 }
 
+// The instanced layers one tree is drawn into, and the free places kept in them
+// for the young trees that grow where a felled one stood.
+let treeLayers = null;
+let treeContact = null;
+let treeLimit = 0;
+const TREE_HEADROOM = 140;
+
+// Draws one tree into the instanced layers: a trunk, the flare of its roots and
+// its crown, so a young tree can be added to the forest at any time.
+function paintTree(t) {
+  const s = t.s;
+  // every trunk takes a shade of its own bark, a little warmer or greyer
+  tmpColor.setScalar(0.88 + hash(t.x * 1.7, t.z * 2.3) * 0.24);
+  pushInstance(treeLayers.trunks, t, t.x, 0.5 * s, t.z, 0.7 * s, 1.02 * s, 0.7 * s, t.rot, tmpColor);
+  pushInstance(treeLayers.roots, t, t.x, 0.05 * s, t.z, 0.42 * s, 0.26 * s, 0.42 * s, t.rot, null);
+  if (t.kind === 'pine') {
+    // a deep skirt, a middle tier and a light crown, each turned from the last,
+    // so the silhouette is a fir and not one narrow cone
+    const tiers = [[0.98, 1.3, 1.02, 0, 0.01], [1.66, 1.02, 0.8, 0.55, 0.055], [2.28, 0.82, 0.52, 1.15, 0.11]];
+    for (let i = 0; i < tiers.length; i++) {
+      const [y, h, r, turn, lift] = tiers[i];
+      const lean = 0.035 + hash(t.x + i, t.z - i) * 0.05;
+      pushInstance(treeLayers.pineTier, t,
+        t.x + Math.cos(t.rot + turn) * lean * s, y * s, t.z + Math.sin(t.rot + turn) * lean * s,
+        r * s, h * s, r * s, t.rot + turn, tmpColor.set(t.color), lift);
+    }
+  } else if (t.kind === 'birch') {
+    tmpColor.set('#a7c84f');
+    pushInstance(treeLayers.leafBlob, t, t.x, 2.0 * s, t.z, 0.62 * s, 0.8 * s, 0.62 * s, t.rot, tmpColor);
+    pushInstance(treeLayers.leafBlob, t, t.x + 0.3 * s, 2.32 * s, t.z + 0.2 * s, 0.44 * s, 0.46 * s, 0.44 * s, t.rot + 0.8, tmpColor, 0.05);
+    pushInstance(treeLayers.leafBlob, t, t.x - 0.18 * s, 2.58 * s, t.z - 0.1 * s, 0.3 * s, 0.34 * s, 0.3 * s, t.rot + 1.6, tmpColor, 0.11);
+  } else {
+    // a rounded crown in three blobs: a wide base, a shoulder and a lit top
+    tmpColor.set(t.color);
+    pushInstance(treeLayers.leafBlob, t, t.x, 1.72 * s, t.z, 0.94 * s, 0.84 * s, 0.94 * s, t.rot, tmpColor);
+    pushInstance(treeLayers.leafBlob, t, t.x + 0.44 * s, 1.5 * s, t.z + 0.26 * s, 0.56 * s, 0.5 * s, 0.56 * s, t.rot + 0.85, tmpColor, 0.04);
+    pushInstance(treeLayers.leafBlob, t, t.x - 0.2 * s, 2.16 * s, t.z - 0.12 * s, 0.5 * s, 0.5 * s, 0.5 * s, t.rot + 1.7, tmpColor, 0.1);
+  }
+  // a soft contact shadow, so a young tree does not float over the meadow
+  if (treeContact) {
+    const index = treeContact.count;
+    treeContact.count = index + 1;
+    tmpQ.identity();
+    tmpM.compose(tmpP.set(t.x, 0.03, t.z), tmpQ, tmpS.set(0.8 * s, 1, 0.8 * s));
+    treeContact.setMatrixAt(index, tmpM);
+    treeContact.instanceMatrix.needsUpdate = true;
+    // the disc goes away with the tree it belongs to, and comes back with it
+    t.shadow = { mesh: treeContact, index, m: tmpM.clone() };
+  }
+}
+
+// A felled tree leaves a sapling behind: a young one grows on free ground near
+// it, so the island's wood never runs out. Returns the new record, or null.
+export function sproutTree(x, z) {
+  if (!treeLayers || treeData.length >= treeLimit) return null;
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 1.6 + Math.random() * 3.2;
+    const tx = x + Math.cos(a) * r;
+    const tz = z + Math.sin(a) * r;
+    if (coastDist(tx, tz) < 5) continue;
+    if (zoneIndexAt(tx, tz) === 0 && inClearing(tx, tz)) continue;
+    if (!spaceFree(tx, tz, 0.6)) continue;
+    const rec = makeTreeRecord(tx, tz, zoneIndexAt(tx, tz));
+    // a sapling: a thin trunk and a small crown, not a felled giant again
+    rec.r = 0.42;
+    rec.s = 0.4 + Math.random() * 0.22;
+    addBlocker(tx, tz, rec.r, rec);
+    worldObjects.push(rec);
+    zoneProps.push(rec);
+    treeData.push(rec);
+    paintTree(rec);
+    // the layers were drawn once already: the new tree asks them to re-upload
+    for (const mesh of [treeLayers.pineTier, treeLayers.leafBlob, treeLayers.trunks, treeLayers.roots]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    return rec;
+  }
+  return null;
+}
+
 // The whole forest, every stone and every bush in a handful of draw calls.
 function buildInstances(scene) {
   const trunkGeo = new THREE.CylinderGeometry(0.09, 0.17, 1, 6);
@@ -832,11 +914,12 @@ function buildInstances(scene) {
   const blobGeo = new THREE.IcosahedronGeometry(1, 0);
   const stoneGeo = new THREE.DodecahedronGeometry(0.45, 0);
 
-  const pineTier = layer(scene, coneGeo, '#ffffff', treeData, false, treeData.length * 3);
-  const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeData.length * 3);
-  const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeData.length);
+  const treeRoom = treeData.length + TREE_HEADROOM;
+  const pineTier = layer(scene, coneGeo, '#ffffff', treeData, false, treeRoom * 3);
+  const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeRoom * 3);
+  const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeRoom);
   // the flare of roots at the foot of every trunk, so no tree stands on a stick
-  const roots = layer(scene, rootGeo, '#7a5232', treeData, false, treeData.length);
+  const roots = layer(scene, rootGeo, '#7a5232', treeData, false, treeRoom);
   const rocks = layer(scene, stoneGeo, '#9b9690', stoneData, false, stoneData.length);
   const bushes = layer(scene, blobGeo, '#ffffff', bushData, false, bushData.length * 2);
   // A bush is only scenery: a tap goes past it, to the ground underneath.
@@ -846,38 +929,24 @@ function buildInstances(scene) {
   pineTier.userData.crown = true;
   leafBlob.userData.crown = true;
   rockLayer = rocks;
+  treeLayers = { pineTier, leafBlob, trunks, roots };
+  treeLimit = treeData.length + TREE_HEADROOM;
+
+  // Baked contact shadows under the forest, the stones and the bushes: one
+  // instanced layer of soft dark discs, so every prop sits on the meadow. It is
+  // made first, because every tree paints its own disc as it is drawn.
+  const discGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
+  const discMat = mat('#2a1e10', { transparent: true, opacity: 0.2, depthWrite: false });
+  const contact = new THREE.InstancedMesh(discGeo, discMat,
+    treeData.length + TREE_HEADROOM + stoneData.length + bushData.length);
+  contact.castShadow = false;
+  contact.receiveShadow = false;
+  contact.renderOrder = -1;
+  treeContact = contact;
+  tmpQ.identity();
 
   const color = new THREE.Color();
-  for (const t of treeData) {
-    const s = t.s;
-    // every trunk takes a shade of its own bark, a little warmer or greyer
-    color.setScalar(0.88 + hash(t.x * 1.7, t.z * 2.3) * 0.24);
-    pushInstance(trunks, t, t.x, 0.5 * s, t.z, 0.7 * s, 1.02 * s, 0.7 * s, t.rot, color);
-    pushInstance(roots, t, t.x, 0.05 * s, t.z, 0.42 * s, 0.26 * s, 0.42 * s, t.rot, null);
-    if (t.kind === 'pine') {
-      // a deep skirt, a middle tier and a light crown, each turned from the
-      // last, so the silhouette is a fir and not one narrow cone
-      const tiers = [[0.98, 1.3, 1.02, 0, 0.01], [1.66, 1.02, 0.8, 0.55, 0.055], [2.28, 0.82, 0.52, 1.15, 0.11]];
-      for (let i = 0; i < tiers.length; i++) {
-        const [y, h, r, turn, lift] = tiers[i];
-        const lean = 0.035 + hash(t.x + i, t.z - i) * 0.05;
-        pushInstance(pineTier, t,
-          t.x + Math.cos(t.rot + turn) * lean * s, y * s, t.z + Math.sin(t.rot + turn) * lean * s,
-          r * s, h * s, r * s, t.rot + turn, color.set(t.color), lift);
-      }
-    } else if (t.kind === 'birch') {
-      color.set('#a7c84f');
-      pushInstance(leafBlob, t, t.x, 2.0 * s, t.z, 0.62 * s, 0.8 * s, 0.62 * s, t.rot, color);
-      pushInstance(leafBlob, t, t.x + 0.3 * s, 2.32 * s, t.z + 0.2 * s, 0.44 * s, 0.46 * s, 0.44 * s, t.rot + 0.8, color, 0.05);
-      pushInstance(leafBlob, t, t.x - 0.18 * s, 2.58 * s, t.z - 0.1 * s, 0.3 * s, 0.34 * s, 0.3 * s, t.rot + 1.6, color, 0.11);
-    } else {
-      // a rounded crown in three blobs: a wide base, a shoulder and a lit top
-      color.set(t.color);
-      pushInstance(leafBlob, t, t.x, 1.72 * s, t.z, 0.94 * s, 0.84 * s, 0.94 * s, t.rot, color);
-      pushInstance(leafBlob, t, t.x + 0.44 * s, 1.5 * s, t.z + 0.26 * s, 0.56 * s, 0.5 * s, 0.56 * s, t.rot + 0.85, color, 0.04);
-      pushInstance(leafBlob, t, t.x - 0.2 * s, 2.16 * s, t.z - 0.12 * s, 0.5 * s, 0.5 * s, 0.5 * s, t.rot + 1.7, color, 0.1);
-    }
-  }
+  for (const t of treeData) paintTree(t);
   for (const s of stoneData) {
     pushInstance(rocks, s, s.x, 0.3 * s.s, s.z, s.s, s.s * 0.8, s.s, s.rot, null);
   }
@@ -889,21 +958,8 @@ function buildInstances(scene) {
       liftColor.set(b.color).offsetHSL(0, 0, 0.08));
   }
 
-  // Baked contact shadows under the forest, the stones and the bushes: one
-  // instanced layer of soft dark discs, so every prop sits on the meadow.
-  const discGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
-  const discMat = mat('#2a1e10', { transparent: true, opacity: 0.2, depthWrite: false });
-  const contact = new THREE.InstancedMesh(discGeo, discMat, treeData.length + stoneData.length + bushData.length);
-  contact.castShadow = false;
-  contact.receiveShadow = false;
-  contact.renderOrder = -1;
-  tmpQ.identity();
-  let placedShadows = 0;
-  for (const t of treeData) {
-    const r = 0.8 * t.s;
-    tmpM.compose(tmpP.set(t.x, 0.03, t.z), tmpQ, tmpS.set(r, 1, r));
-    contact.setMatrixAt(placedShadows++, tmpM);
-  }
+  // the trees painted their own shadows first, then the stones and the bushes
+  let placedShadows = treeData.length;
   for (const s of stoneData) {
     const r = 0.6 * s.s;
     tmpM.compose(tmpP.set(s.x, 0.03, s.z), tmpQ, tmpS.set(r, 1, r));
@@ -938,6 +994,10 @@ export function hideProp(rec) {
     part.mesh.setMatrixAt(part.index, hiddenMatrix);
     part.mesh.instanceMatrix.needsUpdate = true;
   }
+  if (rec.shadow) {
+    rec.shadow.mesh.setMatrixAt(rec.shadow.index, hiddenMatrix);
+    rec.shadow.mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function showProp(rec) {
@@ -945,6 +1005,10 @@ export function showProp(rec) {
   for (const part of rec.parts || []) {
     part.mesh.setMatrixAt(part.index, part.m);
     part.mesh.instanceMatrix.needsUpdate = true;
+  }
+  if (rec.shadow) {
+    rec.shadow.mesh.setMatrixAt(rec.shadow.index, rec.shadow.m);
+    rec.shadow.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -1025,8 +1089,9 @@ export function buildWorld(scene) {
   buildGround(scene);
   buildWater(scene);
 
-  // Forest belt around the meadow: dense, so there is plenty to clear.
-  scatter(scene, 'tree', 760);
+  // Forest belt around the meadow: dense, so there is plenty to clear, and dense
+  // enough that the island stays wooded however much the player fells.
+  scatter(scene, 'tree', 920);
   scatter(scene, 'palm', 16, { tries: 80 });
   scatter(scene, 'stone', 40);
   scatter(scene, 'boulder', 14);
