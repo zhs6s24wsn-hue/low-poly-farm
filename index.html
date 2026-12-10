@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>Тихая бухта — ферма</title>
+  <!-- Telegram Mini App bridge: fullscreen, safe areas, the player's name and photo. Outside Telegram it is simply absent. -->
+  <script src="https://telegram.org/js/telegram-web-app.js?65" defer></script>
   <link rel="stylesheet" href="styles/main.css" />
   <script type="importmap">
     {
@@ -17,6 +19,7 @@
 </head>
 <body>
   <div id="splash">
+    <div class="splash-stage">
     <div class="splash-art" aria-hidden="true">
       <span class="sp-glow"></span>
       <span class="sp-cloud c1"></span>
@@ -39,12 +42,12 @@
       </span>
       <span class="sp-boat"></span>
     </div>
-    <div class="splash-text">
-      <div class="splash-title">Тихая бухта</div>
-      <div class="splash-sub">уютная ферма на острове</div>
+    <div class="splash-card">
+      <div class="splash-title">Загрузка игры…</div>
+      <div class="splash-bar"><i></i></div>
+      <div class="splash-sub">Подготовка фермы и жителей…</div>
     </div>
-    <div class="splash-bar"><i></i></div>
-    <div class="splash-note">готовим остров</div>
+    </div>
   </div>
 
   <canvas id="scene"></canvas>
@@ -149,19 +152,19 @@
       box.textContent = text;
     }
     window.addEventListener('error', (e) => {
-      showFatal('Ошибка загрузки: ' + (e.message || e.type));
+      showFatal('Ошибка: ' + (e.message || e.type));
     });
     window.addEventListener('unhandledrejection', (e) => {
       const r = e.reason;
-      showFatal('Ошибка загрузки: ' + (r && r.message ? r.message : r));
+      showFatal('Ошибка: ' + (r && r.message ? r.message : r));
     });
+    // The game hides the splash itself once the island is ready. Only a load that
+    // never finishes gets a message, instead of a loading card that stands forever.
     setTimeout(() => {
-      const splash = document.getElementById('splash');
-      if (splash) {
-        splash.classList.add('hide');
-        setTimeout(() => splash.remove(), 700);
+      if (document.getElementById('splash')) {
+        showFatal('Игра грузится слишком долго. Закрой и открой её снова.');
       }
-    }, 4000);
+    }, 25000);
   </script>
   <script type="module" src="./src/game.js"></script>
 </body>

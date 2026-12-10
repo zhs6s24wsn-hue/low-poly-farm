@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  mat, wind, windMat, createTree, createPalm, createStone, createBoulder, createStump, createPebbles,
+  mat, wind, windMat, createTree, createPalm, createStone, createBoulder, createPebbles,
   createReeds, createBush, createFlowers, createGrassTuft, createMushroom, createZoneSign,
 } from './models.js';
 
@@ -12,6 +12,35 @@ const GREENS = ['#8db342', '#7aa83a', '#a7c84f', '#5e8e3a', '#6f9d3c'];
 const PINES = ['#2f5a3a', '#365f3f', '#41703f', '#2a4d36'];
 const AUTUMN = ['#e08a3c', '#d9722c', '#e8b04a'];
 const SAND = '#e8cf93';
+
+// Seasons: the island turns through the year. A season recolours the ground and
+// the crowns in place, so nothing is rebuilt and no vertex is moved.
+const SEASON_GRASS = {
+  spring: ['#9ac95c', '#8abc50', '#a8d268', '#7cae46'],
+  summer: GRASS,
+  autumn: ['#b9a349', '#a68f3d', '#c4ad57', '#8f7a35'],
+  winter: ['#e9efec', '#dde6e3', '#f3f7f5', '#d3dfdc'],
+};
+const SEASON_CROWNS = {
+  spring: {
+    pine: ['#3f6b46', '#4a7a4e', '#35603d', '#427a50'],
+    leaf: ['#93c65a', '#a6d268', '#84bb4c'],
+  },
+  summer: { pine: PINES, leaf: GREENS },
+  autumn: {
+    pine: ['#3d5c40', '#476645', '#35543a', '#405f3e'],
+    leaf: ['#e08a3c', '#d9722c', '#e8b04a'],
+  },
+  winter: {
+    pine: ['#31563c', '#3a6042', '#dfe8e5', '#2c4a36'],
+    leaf: ['#8aa45e', '#93ab63', '#e6edea'],
+  },
+};
+const SEASON_SAND = { spring: SAND, summer: SAND, autumn: '#dcc48b', winter: '#dbe3e1' };
+// A multiplier on the water's own colours: warm in autumn, pale in winter.
+const SEASON_SEA = { spring: '#ffffff', summer: '#ffffff', autumn: '#ffe6c4', winter: '#d8edf6' };
+let season = 'summer';
+let snowy = false; // snowfall covers the island, whatever the season
 const SEABED = '#4d8c9c';
 const SHALLOW = new THREE.Color('#8fe0cf');
 const MID = new THREE.Color('#4ab6c9');
@@ -39,6 +68,9 @@ const waterTime = { value: 0 };
 const treeData = []; // forest records, drawn as instanced meshes
 const stoneData = [];
 const instanceMeshes = [];
+const meadowLayers = []; // the meadow is hidden under the snow
+let rockLayer = null; // the stone instances, whitened by snow
+const zoneDiscs = []; // filled coves, painted with the rest of the ground
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function addBlocker(x, z, r, obj) {
@@ -126,23 +158,32 @@ function heightAt(x, z) {
   return Math.max(-2, -(d - 0.84) * 10);
 }
 
-const GRASS_A = new THREE.Color('#7fab3e');
-const GRASS_B = new THREE.Color('#9cc553');
-const GRASS_C = new THREE.Color('#6f9e3c');
-const GRASS_D = new THREE.Color('#8fb74a');
+const mixA = new THREE.Color();
+const mixB = new THREE.Color();
+const mixC = new THREE.Color();
+
+// The look the island shows: a snowfall covers it exactly like winter does.
+function look() {
+  return snowy ? 'winter' : season;
+}
 
 function colorAt(cx, cz, c) {
+  const s = look();
   const zi = zoneIndexAt(cx, cz);
   const zone = zi >= 0 ? ZONES[zi] : null;
-  if (zone && zone.kind === 'fill' && zone.open) return c.set('#8fb74a');
+  if (zone && zone.kind === 'fill' && zone.open) return c.set(s === 'winter' ? '#e9efec' : '#8fb74a');
   const d = ratio(cx, cz);
   if (d > 1) return c.set(SEABED);
-  if (d > 0.8) return c.set(SAND);
-  if (zone && !zone.open) return c.set(LOCKED[0]);
-  // soft, slowly changing greens instead of hard patches
+  if (d > 0.8) return c.set(SEASON_SAND[s]);
+  if (zone && !zone.open) return c.set(s === 'winter' ? '#c8d1ce' : LOCKED[0]);
+  // soft, slowly changing shades of the season instead of hard patches
+  const g = SEASON_GRASS[s];
   const a = 0.5 + 0.5 * Math.sin(cx * 0.09 + cz * 0.06 + 1.3);
   const b = 0.5 + 0.5 * Math.sin(cx * 0.05 - cz * 0.11 + 2.7);
-  c.copy(GRASS_A).lerp(GRASS_B, a).lerp(GRASS_C, b * 0.35).lerp(GRASS_D, 0.18 * Math.sin(cx * 0.21 + cz * 0.17));
+  c.set(g[0]).lerp(mixA.set(g[1]), a).lerp(mixB.set(g[2]), b * 0.35);
+  const w = 0.18 * Math.sin(cx * 0.21 + cz * 0.17);
+  if (w > 0) c.lerp(mixC.set(g[3]), w);
+  else c.offsetHSL(0, 0, w * 0.35);
   return c;
 }
 
@@ -163,8 +204,8 @@ function paintGround() {
 export function buildMeadow(scene) {
   const layers = [
     { geometry: new THREE.ConeGeometry(0.06, 0.42, 4), n: 1300, colors: ['#6f9e3c', '#7fab3e', '#8fb74a', '#a7c84f'], y: 0.18, scale: [0.9, 1.7], base: '#ffffff' },
-    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 380, colors: ['#fff7d6', '#ffd34d', '#f7a8c4'], y: 0.26, scale: [0.9, 1.3] },
-    { geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 180, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.9, 1.4] },
+    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 240, colors: ['#ffd34d', '#f7a8c4', '#fff0c0'], y: 0.26, scale: [0.7, 1.1] },
+    { geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 120, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.8, 1.2] },
   ];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -199,6 +240,7 @@ export function buildMeadow(scene) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     scene.add(mesh);
+    meadowLayers.push({ mesh, placed });
   }
 }
 
@@ -461,7 +503,6 @@ const KINDS = {
   palm: { r: 0.6, type: 'tree', coast: 6, make: () => createPalm(0.8 + Math.random() * 0.4) },
   stone: { r: 0.5, type: 'stone', make: createStone },
   boulder: { r: 1.0, type: 'stone', make: createBoulder },
-  stump: { r: 0.35, make: createStump },
   bush: { r: 0.5, make: () => createBush(pick(GREENS), 0.9 + Math.random() * 0.5) },
   flowers: { r: 0, make: createFlowers },
   tuft: { r: 0, make: createGrassTuft },
@@ -517,6 +558,8 @@ function makeTreeRecord(x, z, zone) {
   const rec = {
     type: 'tree', kind, x, z, zone, r: 0.55, s: 0.8 + Math.random() * 0.5,
     rot: Math.random() * Math.PI * 2, color, gone: false, parts: [],
+    // which shade of the seasonal crown palette this tree wears
+    tone: Math.floor(Math.random() * 3),
   };
   rec.userData = rec;
   return rec;
@@ -535,8 +578,10 @@ const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
 const tmpP = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
+const tmpColor = new THREE.Color();
+const liftColor = new THREE.Color();
 
-function pushInstance(mesh, rec, px, py, pz, sx, sy, sz, rot, color) {
+function pushInstance(mesh, rec, px, py, pz, sx, sy, sz, rot, color, lift = 0) {
   tmpQ.setFromAxisAngle(UP, rot);
   tmpM.compose(tmpP.set(px, py, pz), tmpQ, tmpS.set(sx, sy, sz));
   const index = mesh.count;
@@ -544,7 +589,8 @@ function pushInstance(mesh, rec, px, py, pz, sx, sy, sz, rot, color) {
   mesh.setMatrixAt(index, tmpM);
   if (color) mesh.setColorAt(index, color);
   mesh.userData.records[index] = rec;
-  rec.parts.push({ mesh, index, m: tmpM.clone() });
+  // A crown part is recoloured by a season; lift marks its lighter top tier.
+  rec.parts.push({ mesh, index, m: tmpM.clone(), crown: Boolean(mesh.userData.crown), lift });
 }
 
 function layer(scene, geometry, color, records, castShadow, capacity) {
@@ -554,6 +600,7 @@ function layer(scene, geometry, color, records, castShadow, capacity) {
   mesh.receiveShadow = false;
   mesh.userData.type = records.length ? records[0].type : 'tree';
   mesh.userData.records = [];
+  mesh.userData.crown = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(mesh);
   instanceMeshes.push(mesh);
@@ -572,6 +619,11 @@ function buildInstances(scene) {
   const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeData.length);
   const rocks = layer(scene, stoneGeo, '#9b9690', stoneData, false, stoneData.length);
 
+  // The two crown layers answer to a season; trunks and rocks keep their colour.
+  pineTier.userData.crown = true;
+  leafBlob.userData.crown = true;
+  rockLayer = rocks;
+
   const color = new THREE.Color();
   for (const t of treeData) {
     const s = t.s;
@@ -579,8 +631,8 @@ function buildInstances(scene) {
     color.set(t.color);
     if (t.kind === 'pine') {
       [[1.0, 1.3, 1.0], [1.7, 1.05, 0.78], [2.3, 0.9, 0.55]].forEach(([y, h, r], i) => {
-        const c = i === 2 ? color.clone().offsetHSL(0, 0, 0.07) : color;
-        pushInstance(pineTier, t, t.x, y * s, t.z, r * s, h * s, r * s, t.rot, c);
+        // the top tier is a shade lighter, and a season keeps that lift
+        pushInstance(pineTier, t, t.x, y * s, t.z, r * s, h * s, r * s, t.rot, color, i === 2 ? 0.07 : 0);
       });
     } else if (t.kind === 'birch') {
       color.set('#a7c84f');
@@ -588,8 +640,7 @@ function buildInstances(scene) {
       pushInstance(leafBlob, t, t.x + 0.35 * s, 2.55 * s, t.z + 0.2 * s, 0.4 * s, 0.45 * s, 0.4 * s, t.rot, color);
     } else {
       pushInstance(leafBlob, t, t.x, 1.8 * s, t.z, 0.95 * s, 0.85 * s, 0.95 * s, t.rot, color);
-      const light = color.clone().offsetHSL(0, 0, 0.07);
-      pushInstance(leafBlob, t, t.x + 0.45 * s, 1.55 * s, t.z + 0.25 * s, 0.55 * s, 0.5 * s, 0.55 * s, t.rot, light);
+      pushInstance(leafBlob, t, t.x + 0.45 * s, 1.55 * s, t.z + 0.25 * s, 0.55 * s, 0.5 * s, 0.55 * s, t.rot, color, 0.07);
     }
   }
   for (const s of stoneData) {
@@ -607,20 +658,60 @@ export function instanceRecord(mesh, instanceId) {
 }
 
 // Takes a tree or stone out of the world without touching the other instances.
+// A prop placed as a group has no instance parts, so it is only guarded here.
+const hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 export function hideProp(rec) {
   rec.gone = true;
-  for (const part of rec.parts) {
-    part.mesh.setMatrixAt(part.index, new THREE.Matrix4().makeScale(0, 0, 0));
+  for (const part of rec.parts || []) {
+    part.mesh.setMatrixAt(part.index, hiddenMatrix);
     part.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
 export function showProp(rec) {
   rec.gone = false;
-  for (const part of rec.parts) {
+  for (const part of rec.parts || []) {
     part.mesh.setMatrixAt(part.index, part.m);
     part.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+// A season recolours the island in place: the ground, the crowns and the meadow.
+// Nothing is rebuilt here, so opening the game in a new season costs one repaint.
+export function applySeason(name) {
+  if (!SEASON_GRASS[name]) return;
+  season = name;
+  paintSeason();
+}
+
+// Snowfall is weather, not a season: its snow covers the island while it falls.
+export function setSnow(on) {
+  if (snowy === on) return;
+  snowy = on;
+  paintSeason();
+}
+
+function paintSeason() {
+  const s = look();
+  if (groundGeo) paintGround();
+  const crowns = SEASON_CROWNS[s];
+  for (const t of treeData) {
+    const list = t.kind === 'pine' ? crowns.pine : crowns.leaf;
+    tmpColor.set(list[t.tone % list.length]);
+    for (const part of t.parts) {
+      if (!part.crown) continue;
+      const c = part.lift ? liftColor.set(tmpColor).offsetHSL(0, 0, part.lift) : tmpColor;
+      part.mesh.setColorAt(part.index, c);
+      if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+  // Snow buries the meadow and whitens the stones along with it.
+  for (const m of meadowLayers) m.mesh.count = s === 'winter' ? 0 : m.placed;
+  if (rockLayer) rockLayer.material.color.set(s === 'winter' ? '#e4eae7' : '#9b9690');
+  // A filled cove is dry land like the meadow: it wears the same shades.
+  for (const disc of zoneDiscs) disc.material = mat(SEASON_GRASS[s][0]);
+  // The sea picks up the look too, a tint over the water's own colours.
+  if (water) water.material.color.set(SEASON_SEA[s]);
 }
 
 // Opens a zone: a cove becomes grass. Returns what stands there, to be cleared.
@@ -628,11 +719,12 @@ export function openZone(scene, i) {
   const zn = ZONES[i];
   zn.open = true;
   if (zn.kind === 'fill') {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(zn.r, 26).rotateX(-Math.PI / 2), mat('#8fb74a'));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(zn.r, 26).rotateX(-Math.PI / 2), mat(SEASON_GRASS[look()][0]));
     disc.position.set(zn.x, 0.06, zn.z);
     disc.receiveShadow = true;
     disc.userData.type = 'ground';
     scene.add(disc);
+    zoneDiscs.push(disc);
   }
   paintGround();
   return zoneProps.filter((o) => o.userData.zone === i && !o.userData.gone);
@@ -657,7 +749,6 @@ export function buildWorld(scene) {
   scatter(scene, 'palm', 16, { tries: 80 });
   scatter(scene, 'stone', 40);
   scatter(scene, 'boulder', 14);
-  scatter(scene, 'stump', 26);
   scatter(scene, 'bush', 90);
   scatter(scene, 'mushroom', 24);
   scatter(scene, 'reeds', 26);

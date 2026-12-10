@@ -7,6 +7,9 @@
   --green: #7fb24a;
   --terra: #b5533c;
   --shadow: 0 8px 24px rgba(80, 45, 20, 0.18);
+  /* the edges of the screen: the phone's notch, or Telegram's own header when the app is fullscreen */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
 }
 
 * {
@@ -54,7 +57,7 @@ body::after {
 /* Top resource bar */
 #hud {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 12px);
+  top: calc(var(--safe-top) + 12px);
   left: 12px;
   right: 12px;
   display: flex;
@@ -106,7 +109,7 @@ body::after {
 /* Quest card */
 #quest {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 112px);
+  top: calc(var(--safe-top) + 112px);
   left: 16px;
   right: 16px;
   display: flex;
@@ -191,7 +194,7 @@ body::after {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(96px + var(--safe-bottom));
   max-height: 56vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -451,7 +454,7 @@ body::after {
 #toast {
   position: fixed;
   left: 50%;
-  bottom: calc(180px + env(safe-area-inset-bottom));
+  bottom: calc(180px + var(--safe-bottom));
   transform: translateX(-50%) translateY(6px);
   max-width: 86vw;
   padding: 9px 16px;
@@ -489,36 +492,46 @@ body::after {
   z-index: 9;
 }
 
-/* Bottom tab bar */
+/* Bottom tab bar: a compact floating pill, rounded like iOS */
 #tabs {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: calc(88px + env(safe-area-inset-bottom));
-  padding: 0 4px env(safe-area-inset-bottom);
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--safe-bottom) + 8px);
+  height: 64px;
+  padding: 0 8px;
   display: flex;
   justify-content: space-around;
   align-items: center;
-  background: var(--cream);
-  border-radius: 26px 26px 0 0;
-  box-shadow: 0 -6px 24px rgba(80, 45, 20, 0.18);
+  background: #fdf7ec;
+  border: 1px solid #eadcc4;
+  border-radius: 32px;
+  box-shadow: 0 6px 18px rgba(80, 45, 20, 0.16);
   z-index: 4;
 }
 
+/* every tab: one icon box and one label line, so the row sits level */
 #tabs button {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 3px;
   flex: 1;
+  height: 100%;
   padding: 0;
   border: 0;
   background: none;
   color: #8a6a48;
   font: inherit;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
+  line-height: 1;
+}
+
+#tabs .ico.tab {
+  width: 24px;
+  height: 24px;
 }
 
 #tabs button.active {
@@ -528,21 +541,27 @@ body::after {
 #tabs button.center {
   flex: none;
   justify-content: center;
-  gap: 1px;
-  width: 76px;
-  height: 76px;
-  margin-top: -32px;
+  gap: 2px;
+  width: 68px;
+  height: 68px;
+  margin-top: -26px;
   border-radius: 50%;
-  border: 3px solid var(--terra);
+  border: 2px solid var(--terra);
   background: var(--cream);
-  box-shadow: 0 6px 16px rgba(80, 45, 20, 0.2);
-  font-size: 11px;
+  box-shadow: 0 4px 12px rgba(80, 45, 20, 0.2);
+  font-size: 10px;
   color: var(--terra);
+}
+
+#tabs button.center .ico.hero {
+  width: 30px;
+  height: 30px;
 }
 
 #tabs button.center.active {
   background: #f7e2d2;
 }
+
 
 
 /* ------------------------------------------------------------------ */
@@ -555,7 +574,7 @@ body::after {
 
 #level {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 72px);
+  top: calc(var(--safe-top) + 72px);
   left: 16px;
   display: flex;
   align-items: center;
@@ -801,7 +820,7 @@ body::after {
 #cam {
   position: fixed;
   right: 14px;
-  bottom: calc(104px + env(safe-area-inset-bottom));
+  bottom: calc(104px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -930,7 +949,7 @@ body::after {
 /* Sheets: one layout for every panel, never under the dock            */
 
 :root {
-  --dock: calc(88px + env(safe-area-inset-bottom));
+  --dock: calc(74px + var(--safe-bottom));
 }
 
 .sheet {
@@ -939,7 +958,7 @@ body::after {
   left: 10px;
   right: 10px;
   bottom: calc(var(--dock) + 10px);
-  max-height: calc(100vh - var(--dock) - 150px - env(safe-area-inset-top));
+  max-height: calc(100vh - var(--dock) - 150px - var(--safe-top));
   padding: 0;
   overflow: hidden;
   border-radius: 20px;
@@ -1378,7 +1397,7 @@ body[data-weather="sun"] #weather {
 /* Weather indicator next to the level pill */
 #w-chip {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 72px);
+  top: calc(var(--safe-top) + 72px);
   left: 150px;
   padding: 5px 10px;
   border-radius: 14px;
@@ -1921,7 +1940,7 @@ body[data-weather="sun"] #weather {
 .splash-bar {
   position: absolute;
   left: 50%;
-  bottom: calc(9% + env(safe-area-inset-bottom));
+  bottom: calc(9% + var(--safe-bottom));
   width: 168px;
   height: 6px;
   transform: translateX(-50%);
@@ -1943,7 +1962,7 @@ body[data-weather="sun"] #weather {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: calc(4.5% + env(safe-area-inset-bottom));
+  bottom: calc(4.5% + var(--safe-bottom));
   text-align: center;
   color: rgba(255, 255, 255, 0.85);
   font-size: 11px;
@@ -2002,7 +2021,7 @@ body[data-weather="sun"] #weather {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+  padding: calc(20px + var(--safe-top)) 20px calc(20px + var(--safe-bottom));
   background: linear-gradient(180deg, #a6e0ef 0%, #cdeef5 42%, #8fd0e3 66%, #4fa6bd 100%);
 }
 
@@ -2165,4 +2184,682 @@ body[data-weather="snow"] #weather {
   background-image: radial-gradient(rgba(255, 255, 255, 0.75) 1.3px, transparent 1.8px);
   background-size: 18px 28px;
   animation: snow-fall 7s linear infinite;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Sheets: a soft rise on open, a quick dip on close                   */
+
+.sheet:not([hidden]) {
+  animation: sheet-in 0.2s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+.sheet.closing {
+  animation: sheet-out 0.16s ease-in both;
+  pointer-events: none;
+}
+
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes sheet-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(12px) scale(0.995); }
+}
+
+/* A button reacts while the finger is on it */
+.sheet .go:active {
+  transform: scale(0.97);
+}
+
+/* The loading bar fills while the island is being built */
+#splash .splash-bar i {
+  animation: sp-load 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes sp-load {
+  from { width: 4%; }
+  to { width: 92%; }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* The loading card: one island, and everything stands on its green      */
+
+.sp-isle {
+  bottom: 34%;
+  width: min(86vw, 480px);
+  height: min(46vw, 250px);
+  border-radius: 50% / 44%;
+  box-shadow: 0 22px 34px rgba(20, 70, 90, 0.3);
+}
+
+.sp-isle .sp-sand {
+  left: 1%;
+  right: 1%;
+  bottom: -6%;
+  height: 40%;
+  border-radius: 50% / 60%;
+}
+
+/* trees stand on the green, in the same clay tones as the game's models */
+.sp-isle .sp-tree {
+  border-left-width: 12px;
+  border-right-width: 12px;
+  border-bottom-width: 30px;
+  filter: drop-shadow(0 4px 4px rgba(30, 60, 30, 0.2));
+}
+.sp-isle .sp-tree.t1 { left: 11%; bottom: 20%; }
+.sp-isle .sp-tree.t2 { left: 24%; bottom: 34%; }
+.sp-isle .sp-tree.t3 { right: 15%; bottom: 26%; }
+.sp-isle .sp-tree.t4 { right: 30%; bottom: 38%; }
+.sp-isle .sp-tree.t5 { left: 45%; bottom: 44%; }
+
+/* the barn and the house, with their roofs, on the island itself */
+.sp-isle .sp-house {
+  left: 47%;
+  bottom: 22%;
+  width: 50px;
+  height: 32px;
+  border-radius: 3px;
+  box-shadow: inset 0 8px 0 rgba(0, 0, 0, 0.06);
+}
+.sp-isle .sp-house::after {
+  top: -19px;
+  border-left-width: 31px;
+  border-right-width: 31px;
+  border-bottom-width: 21px;
+}
+
+.sp-isle .sp-barn {
+  left: 20%;
+  bottom: 28%;
+  width: 54px;
+  height: 34px;
+  border-radius: 3px;
+  box-shadow: inset 0 9px 0 rgba(0, 0, 0, 0.08);
+}
+.sp-isle .sp-barn::after {
+  top: -21px;
+  border-left-width: 33px;
+  border-right-width: 33px;
+  border-bottom-width: 23px;
+}
+
+/* a warm fire and its smoke by the house */
+.sp-isle .sp-fire {
+  left: 62%;
+  bottom: 20%;
+  width: 13px;
+  height: 17px;
+}
+.sp-isle .sp-smoke { left: 62%; bottom: 24%; }
+.sp-isle .sp-smoke.s2 { left: 64%; }
+
+/* the boat rides the sea beside the island */
+.sp-boat {
+  left: 50%;
+  bottom: 19%;
+  margin-left: min(33vw, 185px);
+}
+
+/* the title sits over the sea, on its own soft card */
+.splash-text {
+  top: auto;
+  bottom: calc(15% + var(--safe-bottom));
+  padding: 14px 22px;
+  width: max-content;
+  max-width: 84vw;
+  margin: 0 auto;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+
+/* The loading card, rebuilt: sky with a sun, a sea along the bottom and the
+   island in it. Colours are the game's own: cream cards, brown ink, greens. */
+
+#splash {
+  background: linear-gradient(180deg, #cbeeff 0%, #a9e2f0 46%, #97dcea 100%);
+}
+
+/* the sun is high in the sky, clear of the island */
+.sp-glow {
+  top: 4%;
+  right: 8%;
+  width: 200px;
+  height: 200px;
+  background: radial-gradient(circle, rgba(255, 240, 190, 0.95) 0%, rgba(255, 208, 110, 0.5) 42%, transparent 70%);
+}
+.sp-glow::after { inset: 34%; }
+
+/* clouds float above the island, one at each side */
+.sp-cloud.c1 { top: 13%; left: 4%; width: 150px; opacity: 0.9; animation-duration: 32s; }
+.sp-cloud.c2 { top: 22%; left: auto; right: 7%; width: 112px; opacity: 0.85; animation-duration: 40s; }
+
+/* the sea fills the bottom of the screen instead of a disc under the island */
+.sp-sea {
+  left: -12%;
+  right: -12%;
+  bottom: -6%;
+  height: 48%;
+  border-radius: 46% 46% 0 0 / 26% 26% 0 0;
+  background: linear-gradient(180deg, #a6e6ef 0%, #6ac3d8 18%, #3f9fc4 52%, #2c86b8 100%);
+  box-shadow: none;
+}
+.sp-wave { bottom: 41%; height: 90px; opacity: 0.5; }
+.sp-wave.w2 { bottom: 37%; height: 70px; opacity: 0.35; }
+
+/* the island sits in the sea, with the sand showing around the green */
+.sp-isle {
+  bottom: 41%;
+  width: min(74vw, 410px);
+  height: min(34vw, 186px);
+  border-radius: 50% / 46%;
+  box-shadow: 0 16px 22px rgba(20, 70, 90, 0.28);
+}
+.sp-isle .sp-sand {
+  left: -6%;
+  right: -6%;
+  bottom: -20%;
+  height: 58%;
+  border-radius: 50% / 60%;
+  background: linear-gradient(180deg, rgba(232, 207, 147, 0) 0%, #ead7a4 42%, #d9bf82 100%);
+}
+.sp-isle .sp-tree { border-left-width: 10px; border-right-width: 10px; border-bottom-width: 26px; }
+.sp-isle .sp-tree.t1 { left: 8%; bottom: 14%; }
+.sp-isle .sp-tree.t2 { left: 21%; bottom: 30%; }
+.sp-isle .sp-tree.t3 { right: 11%; bottom: 20%; }
+.sp-isle .sp-tree.t4 { right: 27%; bottom: 33%; border-bottom-color: #7d9a40; }
+.sp-isle .sp-tree.t5 { left: 40%; bottom: 40%; }
+
+.sp-isle .sp-house { left: 45%; bottom: 17%; width: 44px; height: 28px; }
+.sp-isle .sp-house::after { top: -17px; border-left-width: 27px; border-right-width: 27px; border-bottom-width: 19px; }
+.sp-isle .sp-barn { left: 14%; bottom: 24%; width: 48px; height: 30px; }
+.sp-isle .sp-barn::after { top: -19px; border-left-width: 29px; border-right-width: 29px; border-bottom-width: 21px; }
+.sp-isle .sp-fire { left: 60%; bottom: 15%; width: 12px; height: 16px; }
+.sp-isle .sp-smoke { left: 60%; bottom: 21%; width: 15px; height: 15px; opacity: 0.8; }
+.sp-isle .sp-smoke.s2 { left: 63%; }
+
+/* the boat rides the sea to the right of the island */
+.sp-boat { left: auto; right: 13%; bottom: 34%; margin-left: 0; }
+
+/* the title is a cream card, like the game's own panels: brown on cream */
+.splash-text {
+  top: auto;
+  bottom: calc(19% + var(--safe-bottom));
+  padding: 14px 22px;
+  width: max-content;
+  max-width: 84vw;
+  margin: 0 auto;
+  border-radius: 18px;
+  background: var(--cream);
+  border: 1.5px solid #e7d9c0;
+  box-shadow: 0 12px 26px rgba(40, 30, 10, 0.2);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.splash-title { color: var(--ink); text-shadow: none; font-size: 30px; }
+.splash-sub { color: #8a7150; text-shadow: none; }
+
+.splash-bar {
+  bottom: calc(12% + var(--safe-bottom));
+  width: 208px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.splash-bar i { background: #8a5a34; }
+.splash-note { bottom: calc(6% + var(--safe-bottom)); color: rgba(255, 255, 255, 0.92); }
+
+
+/* ------------------------------------------------------------------ */
+/* Loading card, final: a postcard of the island, then the title card   */
+
+#splash {
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(180deg, #cdeeff 0%, #a9e2f0 58%, #8bd3e6 100%);
+}
+
+/* one picture: sky, sunset band and sea, all inside a rounded card */
+.splash-art {
+  width: min(86vw, 340px);
+  aspect-ratio: 4 / 5;
+  border-radius: 24px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #c6edf8 0%, #a9e2f0 44%, #ffedc9 48%, #ffd79a 52%, #7fcbdf 54%, #2c86b8 100%);
+  box-shadow: 0 16px 30px rgba(20, 70, 90, 0.24);
+}
+
+/* the sun is high in the sky, above the island */
+.sp-glow {
+  top: 7%;
+  right: 9%;
+  left: auto;
+  width: 28%;
+  height: auto;
+  aspect-ratio: 1;
+}
+.sp-glow::after { inset: 36%; }
+
+/* clouds either side of the sun */
+.sp-cloud.c1 { top: 21%; left: -6%; width: 42%; opacity: 0.95; animation-duration: 30s; }
+.sp-cloud.c2 { top: 31%; left: auto; right: 2%; width: 30%; opacity: 0.9; animation-duration: 38s; }
+
+/* the sea is the bottom of the picture and the island stands in it */
+.sp-sea { left: -10%; right: -10%; bottom: -2%; height: 46%; border-radius: 50% / 16%; }
+.sp-wave { bottom: 12%; height: 26%; }
+.sp-wave.w2 { bottom: 5%; height: 20%; }
+
+.sp-isle { bottom: 20%; width: 86%; height: 36%; }
+.sp-isle .sp-sand { left: -5%; right: -5%; bottom: -18%; height: 56%; }
+.sp-isle .sp-tree { border-left-width: 9px; border-right-width: 9px; border-bottom-width: 27px; }
+.sp-isle .sp-tree.t1 { left: 5%; bottom: 12%; }
+.sp-isle .sp-tree.t2 { left: 19%; bottom: 28%; }
+.sp-isle .sp-tree.t3 { right: 6%; bottom: 16%; }
+.sp-isle .sp-tree.t4 { right: 23%; bottom: 30%; border-bottom-color: #6f9e3c; }
+.sp-isle .sp-tree.t5 { left: 40%; bottom: 36%; transform: scale(0.62); }
+
+.sp-isle .sp-house { left: 44%; bottom: 13%; width: 42px; height: 26px; }
+.sp-isle .sp-house::after { top: -16px; border-left-width: 25px; border-right-width: 25px; border-bottom-width: 18px; }
+.sp-isle .sp-barn { left: 11%; bottom: 19%; width: 46px; height: 28px; }
+.sp-isle .sp-barn::after { top: -18px; border-left-width: 27px; border-right-width: 27px; border-bottom-width: 20px; }
+.sp-isle .sp-fire { left: 62%; bottom: 10%; width: 10px; height: 14px; }
+.sp-isle .sp-smoke { left: 62%; bottom: 18%; width: 13px; height: 13px; opacity: 0.85; }
+.sp-isle .sp-smoke.s2 { left: 65%; }
+
+/* a boat out on the water beside the island */
+.sp-boat { left: 74%; right: auto; bottom: 7%; margin-left: 0; width: 32px; height: 10px; }
+
+/* the title card, the bar and the note stack under the picture */
+.splash-text {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  padding: 12px 20px;
+  width: max-content;
+  max-width: 84vw;
+  border-radius: 18px;
+  background: var(--cream);
+  border: 1.5px solid #e7d9c0;
+  box-shadow: 0 10px 22px rgba(40, 30, 10, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.splash-title { color: var(--ink); text-shadow: none; font-size: 28px; }
+.splash-sub { color: #8a7150; text-shadow: none; }
+
+.splash-bar {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  width: 200px;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 2px rgba(20, 70, 90, 0.15);
+}
+.splash-bar i { background: #8a5a34; }
+
+.splash-note {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  margin-top: 2px;
+  color: #456f7c;
+}
+
+
+/* The picture is a portrait postcard: the old fixed height must not win */
+.splash-art {
+  height: auto;
+}
+
+
+/* The centre tab is a button, not an alarm: a soft warm ring, not a red one */
+#tabs button.center {
+  border-width: 2px;
+  border-color: #d6ae86;
+  box-shadow: 0 4px 10px rgba(122, 90, 52, 0.16);
+}
+
+/* The loading fill must finish before the card fades, not after it */
+#splash .splash-bar i {
+  animation-duration: 0.9s;
+}
+
+/* Keep both clouds inside the picture */
+.sp-cloud.c1 { left: -2%; }
+.sp-cloud.c2 { right: 5%; }
+
+
+/* ------------------------------------------------------------------ */
+/* Loading splash, final: the picture fills the screen, a compact tray    */
+/* at the bottom carries the title, the bar and the note                  */
+
+#splash {
+  display: block;
+  padding: 0;
+  background: linear-gradient(180deg, #8fd2ea 0%, #bfe9f4 36%, #ffe9c2 50%, #ffd79a 54%, #79c8dd 58%, #2c86b8 100%);
+}
+
+/* with the painted picture in assets/, it is the whole screen */
+#splash.photo {
+  background-image: url(../assets/splash.png);
+  background-size: cover;
+  background-position: center;
+}
+#splash.photo .splash-art {
+  display: none;
+}
+
+.splash-art {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+/* a bigger island, so the picture fills the screen like a poster */
+.sp-isle { bottom: 30%; width: min(94vw, 540px); height: min(58vw, 320px); }
+.sp-isle .sp-sand { left: -4%; right: -4%; bottom: -14%; height: 52%; }
+.sp-isle .sp-tree { border-left-width: 13px; border-right-width: 13px; border-bottom-width: 36px; }
+.sp-isle .sp-tree.t1 { left: 5%; bottom: 12%; }
+.sp-isle .sp-tree.t2 { left: 19%; bottom: 28%; }
+.sp-isle .sp-tree.t3 { right: 6%; bottom: 16%; }
+.sp-isle .sp-tree.t4 { right: 23%; bottom: 30%; }
+.sp-isle .sp-tree.t5 { left: 40%; bottom: 36%; }
+.sp-isle .sp-house { left: 44%; bottom: 13%; width: 52px; height: 32px; }
+.sp-isle .sp-house::after { top: -19px; border-left-width: 30px; border-right-width: 30px; border-bottom-width: 22px; }
+.sp-isle .sp-barn { left: 11%; bottom: 19%; width: 56px; height: 34px; }
+.sp-isle .sp-barn::after { top: -21px; border-left-width: 33px; border-right-width: 33px; border-bottom-width: 24px; }
+.sp-isle .sp-fire { left: 62%; bottom: 10%; width: 12px; height: 16px; }
+.sp-isle .sp-smoke { left: 62%; bottom: 18%; width: 15px; height: 15px; }
+.sp-isle .sp-smoke.s2 { left: 65%; }
+
+.sp-glow { top: 5%; right: 8%; width: 22%; }
+.sp-cloud.c1 { top: 15%; left: 2%; width: 34%; }
+.sp-cloud.c2 { top: 25%; left: auto; right: 6%; width: 24%; }
+.sp-sea { left: -10%; right: -10%; bottom: -2%; height: 46%; }
+.sp-boat { left: 78%; right: auto; bottom: 21%; width: 34px; height: 11px; }
+
+/* the tray: one compact cream pill, with the bar tucked under it */
+.splash-text {
+  position: absolute;
+  left: 50%;
+  bottom: calc(74px + var(--safe-bottom));
+  top: auto;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 82vw;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--cream);
+  border: 1px solid #e8dac2;
+  box-shadow: 0 8px 18px rgba(30, 60, 70, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.splash-title { font-size: 17px; color: var(--ink); text-shadow: none; }
+.splash-sub { margin-top: 1px; font-size: 11px; color: #8a7150; text-shadow: none; }
+
+.splash-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(52px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: 148px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 3px rgba(30, 60, 70, 0.2);
+}
+.splash-bar i { background: #e8a13c; }
+
+.splash-note {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(30px + var(--safe-bottom));
+  margin: 0;
+  font-size: 10px;
+  color: #f4f8f8;
+  text-shadow: 0 1px 3px rgba(20, 60, 80, 0.5);
+}
+
+
+/* With the painted picture the splash is just the picture: it already carries
+   the logo and its own loading card, so our tray steps aside. */
+#splash.photo {
+  background-image: url(../assets/splash.jpg);
+  background-size: cover;
+  background-position: center;
+}
+#splash.photo .splash-art { display: none; }
+#splash.photo .splash-text,
+#splash.photo .splash-bar,
+#splash.photo .splash-note { display: none; }
+
+/* Snow falls in the scene itself (models.js): the screen only whitens a little,
+   instead of laying a grid of dots over the island. */
+body[data-weather="snow"] #weather {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), transparent 62%);
+  background-image: none;
+  animation: none;
+}
+body[data-weather="snow"]::before {
+  background: rgba(226, 238, 246, 0.08);
+}
+/* and the drizzle is fainter too */
+body[data-weather="rain"] #weather {
+  opacity: 0.35;
+}
+
+
+/* Rain and snow fall in the scene itself now (models.js), so the screen carries
+   only a faint haze: never a grid of dots over the island. */
+body[data-weather="rain"] #weather {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(120, 150, 175, 0.16), rgba(120, 150, 175, 0.03) 55%, transparent);
+  background-image: none;
+  animation: none;
+}
+body[data-weather="rain"]::before {
+  background: rgba(90, 110, 140, 0.06);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* The loading splash is the painted picture, which is in the project.    */
+/* Only a real progress bar is drawn over the card painted in the art, so */
+/* the loading still moves, and everything else of ours steps aside.       */
+
+#splash {
+  background-image: url(../assets/splash.jpg);
+  background-size: cover;
+  background-position: center;
+}
+
+.splash-art,
+.splash-text,
+.splash-note {
+  display: none;
+}
+
+.splash-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(12.4% + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(78vw, 300px);
+  height: 8px;
+  border-radius: 4px;
+  background: #efe3c8;
+  box-shadow: none;
+}
+
+.splash-bar i {
+  background: #e8b64c;
+}
+
+
+
+/* ------------------------------------------------------------------ */
+/* Loading screen, live: the painted picture covers the screen, a live   */
+/* card sits over its painted card, and the bar fills with real steps.   */
+/* Sizes are in the picture's own proportions (cqw = 1% of the picture). */
+
+#splash {
+  display: block;
+  padding: 0;
+  background: #8fd0e3;
+  overflow: hidden;
+}
+
+/* the picture at its own shape, covering the screen like background-size: cover */
+#splash .splash-stage {
+  position: absolute;
+  left: 50%;
+  top: auto;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: max(100vw, 100vh * 0.5625);
+  width: max(100vw, 100dvh * 0.5625);
+  aspect-ratio: 756 / 1344;
+  background: url(../assets/splash.jpg) center / 100% 100% no-repeat;
+  container-type: inline-size;
+}
+
+#splash .splash-art,
+#splash .splash-note {
+  display: none;
+}
+
+/* the live card covers the painted one (x 12%–88%, y 85.6%–96.3% of the picture) */
+#splash .splash-card {
+  position: absolute;
+  left: 12%;
+  top: 85.2%;
+  width: 76%;
+  height: 11.6%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4cqw;
+  border-radius: 4cqw;
+  background: #fdf7ec;
+  border: 1px solid #e8dac2;
+  box-shadow: 0 1.5cqw 3cqw rgba(30, 60, 70, 0.18);
+}
+
+#splash .splash-title {
+  font-size: max(15px, 4.6cqw);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  text-shadow: none;
+}
+
+#splash .splash-bar {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  width: 58cqw;
+  height: max(7px, 1.8cqw);
+  border-radius: 99px;
+  background: #efe3c8;
+  box-shadow: inset 0 1px 2px rgba(90, 59, 34, 0.15);
+  overflow: hidden;
+}
+
+/* the fill follows the real build steps (game.js loadingStep); no CSS animation */
+#splash .splash-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f2c160, #e8a13c);
+  animation: none;
+  transition: width 0.35s ease-out;
+}
+
+#splash .splash-sub {
+  margin: 0;
+  font-size: max(11px, 3cqw);
+  color: #8a7150;
+  text-shadow: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* The player's card at the top of the menu                            */
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border-radius: 18px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 12px rgba(80, 45, 20, 0.1);
+}
+
+.avatar {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #f6c46b, #e0883f);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 800;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-info b {
+  font-size: 17px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-info span {
+  font-size: 13px;
+  color: var(--ink-2);
 }

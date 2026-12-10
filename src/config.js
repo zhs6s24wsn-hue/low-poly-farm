@@ -273,10 +273,11 @@ export const BUILD = {
   },
 };
 
+// Animals are bought, never given: each one needs a farm level and its own home.
 export const ANIMALS = {
-  chicken: { name: 'Курица', icon: 'egg', product: 'egg', home: 'coop', cost: 25, amount: 2 },
-  sheep: { name: 'Овца', icon: 'wool', product: 'wool', home: 'pen', cost: 45, amount: 1 },
-  cow: { name: 'Корова', icon: 'milk', product: 'milk', home: 'barn', cost: 70, amount: 1 },
+  chicken: { name: 'Курица', icon: 'egg', product: 'egg', home: 'coop', cost: 25, amount: 2, level: 1 },
+  sheep: { name: 'Овца', icon: 'wool', product: 'wool', home: 'pen', cost: 45, amount: 1, level: 2 },
+  cow: { name: 'Корова', icon: 'milk', product: 'milk', home: 'barn', cost: 70, amount: 1, level: 4 },
 };
 
 export const CRAFT = {
@@ -380,4 +381,23 @@ export const WORK_ROLES = {
   lumberjack: { name: 'Лесоруб', icon: 'wood', building: 'sawmill', cost: { coins: 100 } },
   miner: { name: 'Шахтёр', icon: 'stone', building: 'quarry', cost: { coins: 120 } },
   baker: { name: 'Пекарь', icon: 'bread', building: 'bakery', cost: { coins: 140 } },
+};
+
+// Seasons: the island turns through the year. Each one lasts SEASON_SECONDS of
+// play and recolours the ground, the trees and the meadow in src/world.js.
+export const SEASON_SECONDS = 300;
+export const SEASONS = [
+  { id: 'spring', name: 'Весна', icon: '🌸' },
+  { id: 'summer', name: 'Лето', icon: '☀️' },
+  { id: 'autumn', name: 'Осень', icon: '🍂' },
+  { id: 'winter', name: 'Зима', icon: '❄️' },
+];
+
+// Which weather each season brings, as shares of the weather roll. Winter never
+// rains and summer never snows, so a season looks and feels like itself.
+export const SEASON_WEATHER = {
+  spring: { rain: 0.3, clear: 0.3, sun: 0.25, fog: 0.15 },
+  summer: { sun: 0.45, clear: 0.35, rain: 0.15, fog: 0.05 },
+  autumn: { rain: 0.4, fog: 0.25, clear: 0.25, sun: 0.1 },
+  winter: { snow: 0.55, fog: 0.2, clear: 0.15, sun: 0.1 },
 };

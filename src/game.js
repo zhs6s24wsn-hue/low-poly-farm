@@ -2,19 +2,21 @@ import * as THREE from 'three';
 import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
+  SEASONS, SEASON_SECONDS, SEASON_WEATHER,
 } from './config.js';
 import * as M from './models.js';
 import {
   buildWorld, animateWorld, openZone, canBuild, addBlocker, removeBlocker, worldSnapshot, coastDist, ZONES,
-  instanceRecord, hideProp, showProp, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, buildMeadow,
+  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, buildMeadow,
   applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear,
 } from './world.js';
 import * as ui from './ui.js';
 import { fillIcons, ICONS } from './icons.js';
 import { initFx, floatText, burst, updateFx, project } from './fx.js';
-import { sfx, setSound } from './audio.js';
+import { sfx, setSound, startMusic, tickMusic } from './audio.js';
+import { initTelegram } from './telegram.js';
 
-const SAVE_KEY = 'tikha-bukhta-v3';
+const SAVE_KEY = 'tikha-bukhta-v4';
 // Trail tiles and fence segments the player removed, read from the save before
 // the starter yard is drawn.
 let pendingRemovedSite = [];
@@ -56,6 +58,9 @@ function freshState() {
     workers: [{ name: 'Марта', role: 'farmer', building: null }],
     ship: null,
     shipTimer: 90,
+    gift: false,
+    season: 1,
+    seasonT: 0,
     marketHot: 'wheat',
     marketHotTimer: 150,
     weather: { kind: 'clear', t: 70 },
@@ -109,7 +114,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1;
 
 const scene = new THREE.Scene();
 // The background reads as open sea, never as a beige page strip.
@@ -127,7 +132,7 @@ sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 150 });
 sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0008;
-sun.shadow.radius = 3;
+sun.shadow.radius = 2;
 scene.add(sun, sun.target);
 const fill = new THREE.DirectionalLight('#bcd7ff', 0.3);
 fill.position.set(10, 12, -12);
@@ -138,6 +143,16 @@ const DUSK_SKY = new THREE.Color('#e0895f');
 const NIGHT_SKY = new THREE.Color('#2f3b55');
 const DAY_SUN = new THREE.Color('#fff0cd');
 const DUSK_SUN = new THREE.Color('#ffb98a');
+// The sky light's bounce: warm by day, cool and dim at night.
+const DAY_GROUND = new THREE.Color('#8f8a52');
+const NIGHT_GROUND = new THREE.Color('#3f4a48');
+// Each season lays its own thin wash over the sky.
+const SEASON_SKY = {
+  spring: new THREE.Color('#a4e0ef'),
+  summer: new THREE.Color('#8fd0e3'),
+  autumn: new THREE.Color('#f3c9a0'),
+  winter: new THREE.Color('#dae9f2'),
+};
 
 // Small helpers ----------------------------------------------------------
 
@@ -339,13 +354,9 @@ function placeBuilding() {
   }
   spend(def.levels[0].cost);
   const b = addBuilding(buildKind, marker.position.x, marker.position.z, { rot: buildRot });
-  if (def.animal) {
-    for (let i = 0; i < 2; i++) {
-      spawnAnimal(def.animal, b.x + (Math.random() - 0.5) * 2, b.z + (Math.random() - 0.5) * 2, b.mesh.uuid);
-    }
-  }
   if (buildKind === 'cottage') {
     for (let i = 0; i < 2; i++) spawnVillager();
+    spawnPets(); // a lived-in home brings a cat and a dog with it
   }
   const p = new THREE.Vector3(b.x, 1, b.z);
   burst(p, 'dust', 12);
@@ -417,6 +428,7 @@ function effectText(b) {
 
 function sellBuilding(b) {
   for (const [k, v] of Object.entries(b.def.levels[0].cost)) addRes(k, Math.floor(v * 0.5));
+  dropSnowCap(b.mesh);
   scene.remove(b.mesh);
   removeBlocker(b.mesh);
   state.buildings.splice(state.buildings.indexOf(b), 1);
@@ -465,8 +477,10 @@ function openBuilding(b) {
     lines.push(['Животные', `${animals.length} / ${d.cap}`]);
     lines.push(['Продукт', RES[ANIMALS[kind].product].name]);
     actions.push({
-      label: `Купить ${ANIMALS[kind].name.toLowerCase()} — ${ANIMALS[kind].cost} монет`,
-      enabled: animals.length < d.cap && state.res.coins >= ANIMALS[kind].cost,
+      label: state.level < ANIMALS[kind].level
+        ? `Нужен ${ANIMALS[kind].level} уровень фермы`
+        : `Купить ${ANIMALS[kind].name.toLowerCase()} — ${ANIMALS[kind].cost} монет`,
+      enabled: state.level >= ANIMALS[kind].level && animals.length < d.cap && state.res.coins >= ANIMALS[kind].cost,
       onClick: () => buyAnimal(b, kind),
     });
     actions.push({
@@ -656,6 +670,10 @@ function harvestPlot(b) {
 
 function buyAnimal(b, kind) {
   const def = ANIMALS[kind];
+  if (state.level < def.level) {
+    sfx('error');
+    return ui.toast(`Нужен ${def.level} уровень фермы`);
+  }
   if (state.res.coins < def.cost) {
     sfx('error');
     return ui.toast('Не хватает монет');
@@ -1166,11 +1184,8 @@ function weatherTick(dt) {
     state.marketHot = goods[Math.floor(Math.random() * goods.length)];
   }
   if (state.weather.t > 0) return;
-  const roll = Math.random();
-  state.weather.kind = roll < 0.24 ? 'rain' : roll < 0.44 ? 'snow' : roll < 0.6 ? 'fog' : roll < 0.82 ? 'clear' : 'sun';
   state.weather.t = 80 + Math.random() * 80;
-  document.body.dataset.weather = state.weather.kind;
-  ui.setWeather(WEATHER[state.weather.kind]);
+  applyWeather(weatherPick());
   if (state.weather.kind === 'rain') {
     ui.toast('Дождь: грядки растут на 50% быстрее');
     state.mood = Math.max(0, state.mood - 1);
@@ -1195,6 +1210,61 @@ const WEATHER = {
   snow: { name: 'Снег', icon: '❄️' },
   fog: { name: 'Туман', icon: '🌫️' },
 };
+
+// The season the island is in now.
+function seasonDef() {
+  return SEASONS[state.season % SEASONS.length];
+}
+
+// Night and day are read from the same clock the sky follows.
+function isNight() {
+  return state.settings.night && daylight() < 0.12;
+}
+
+// The chip names the season by day, and the night at night: but a rain, a snow
+// or a fog at night is worth naming too, so it never hides the weather.
+function refreshWeatherChip() {
+  const s = seasonDef();
+  const kind = state.weather.kind;
+  const night = isNight();
+  if (night && kind !== 'rain' && kind !== 'snow' && kind !== 'fog') {
+    ui.setWeather({ icon: '🌙', name: `Ночь · ${s.name}` });
+    return;
+  }
+  const w = WEATHER[kind] || WEATHER.clear;
+  ui.setWeather({ icon: w.icon, name: `${w.name} · ${night ? 'Ночь' : s.name}` });
+}
+
+// The weather everywhere it shows: the chip, the snow cover and the falling sky.
+function applyWeather(kind) {
+  state.weather.kind = kind;
+  document.body.dataset.weather = kind;
+  setSnow(kind === 'snow');
+  refreshWeatherChip();
+}
+
+// Each season brings its own weather: winter snows, autumn rains, summer shines.
+function weatherPick() {
+  const shares = SEASON_WEATHER[seasonDef().id] || SEASON_WEATHER.summer;
+  let r = Math.random();
+  for (const [kind, share] of Object.entries(shares)) {
+    r -= share;
+    if (r <= 0) return kind;
+  }
+  return 'clear';
+}
+
+// A new season: the island is recoloured and the weather starts over.
+function nextSeason() {
+  state.season = (state.season + 1) % SEASONS.length;
+  const s = seasonDef();
+  applySeason(s.id);
+  state.weather.t = 90 + Math.random() * 60;
+  document.body.dataset.season = s.id;
+  applyWeather(weatherPick());
+  ui.toast(`${s.icon} ${s.name}: остров переменился`);
+  sfx('level');
+}
 
 // Weather changes the light and the air, never with per-frame allocations.
 const weatherLightNow = { sun: 1, hemi: 1, sky: 0, fog: 0 };
@@ -1227,6 +1297,28 @@ function eventTick(dt) {
   M.aoDisc(mesh, 0.6);
   scene.add(mesh);
   ui.toast('На поляне появился ящик с товарами');
+}
+
+// Night gift: once a night, after dark, a neighbour leaves a basket at the door,
+// so the evening has something to come back for.
+const giftSpot = new THREE.Vector3();
+function nightGift(night) {
+  if (night < 0.5) {
+    state.gift = false; // a new night brings a new basket
+    return;
+  }
+  if (night < 0.7 || state.gift) return;
+  state.gift = true;
+  const pool = STORE_KEYS.filter((k) => ITEM_VALUE[k]);
+  const key = pool[Math.floor(Math.random() * pool.length)];
+  const n = 2 + Math.floor(Math.random() * 3);
+  addRes(key, n);
+  giftSpot.set(house ? house.position.x : -2, 1.2, house ? house.position.z : -2);
+  floatText(giftSpot, `+${n} ${RES[key].name}`, '#fff6d8');
+  burst(giftSpot, 'spark', 5);
+  addXp(4);
+  ui.toast('Ночной гость принёс корзину');
+  sfx('coin');
 }
 
 function renderFarmSheet() {
@@ -1315,10 +1407,22 @@ function renderFarmSheet() {
   );
 }
 
+// The player's card at the top of the menu: their Telegram name and photo inside
+// Telegram, a plain farmer in a browser.
+let tgUser = null;
+function playerProfile() {
+  return {
+    name: tgUser ? tgUser.name : 'Фермер',
+    sub: `Тихая бухта · ур. ${state.level}`,
+    photo: tgUser ? tgUser.photo : null,
+  };
+}
+
 function renderMenuSheet() {
   const problems = checkGame();
   ui.renderMenu(
     {
+      profile: playerProfile(),
       settings: state.settings,
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
@@ -1333,6 +1437,7 @@ function renderMenuSheet() {
       onSound: () => {
         state.settings.sound = !state.settings.sound;
         setSound(state.settings.sound);
+        if (state.settings.sound) startMusic();
         sfx('click');
         renderMenuSheet();
       },
@@ -1401,7 +1506,8 @@ function checkGame() {
   for (const name of factories) {
     if (typeof M[name] !== 'function') problems.push(`модель: ${name}`);
   }
-  if (!scene.getObjectByProperty('type', 'ground')) problems.push('на карте нет земли');
+  // The ground carries its kind in userData; Object3D.type only says 'Mesh'.
+  if (!scene.children.some((o) => o.userData.type === 'ground')) problems.push('на карте нет земли');
   for (const key of STORE_KEYS) {
     if (!RES[key]) problems.push(`ресурс: ${key}`);
   }
@@ -1433,12 +1539,16 @@ function openSheet(name) {
 
 let house = null;
 const announcers = [];
+let fireLight = null; // the campfire's one warm light for the evening
 const anims = [];
 const regrowList = [];
 const markers = [];
 
 function rebuildHouse() {
-  if (house) scene.remove(house);
+  if (house) {
+    dropSnowCap(house);
+    scene.remove(house);
+  }
   house = M.createHouse(state.house);
   house.position.set(-5, 0, -1);
   house.userData.type = 'house';
@@ -1461,6 +1571,15 @@ function setGridVisible(on) {
     scene.add(buildGrid);
   }
   buildGrid.visible = on;
+}
+
+// Leaves build mode completely: no ring, no ghost and no grid on the map.
+function stopBuilding() {
+  pickedOption = false;
+  hasMarker = false;
+  if (marker) marker.visible = false;
+  if (ghost) ghost.visible = false;
+  setGridVisible(false);
 }
 
 function showMarkerIfPossible() {
@@ -1495,11 +1614,14 @@ function moveMarker(x, z) {
 
 function gather(rec) {
   if (!rec || rec.gone) return;
+  // A palm or a bush comes as a group with its own position, not as an instance.
+  const x = rec.parts ? rec.x : rec.position.x;
+  const z = rec.parts ? rec.z : rec.position.z;
   const isTree = rec.type === 'tree';
   const big = rec.s > 1.05;
   const cost = isTree ? (big ? ENERGY_COST.tree + 1 : ENERGY_COST.tree) : ENERGY_COST.stone;
   const amount = isTree ? (big ? 6 : 3) : 2;
-  const pos = new THREE.Vector3(rec.x, 1.2, rec.z);
+  const pos = new THREE.Vector3(x, 1.2, z);
   if (!payEnergy(cost, pos)) return;
   gain(isTree ? 'wood' : 'stone', amount, pos);
   addXp(XP.gather, pos);
@@ -1511,7 +1633,12 @@ function gather(rec) {
 }
 
 function removeWorldObject(rec, delay) {
-  hideProp(rec);
+  // A tree or a stone is an instance record; a palm or a bush is a plain group.
+  if (rec.parts) hideProp(rec);
+  else {
+    rec.userData.gone = true;
+    scene.remove(rec);
+  }
   regrowList.push({ rec, at: gameTime + delay });
 }
 
@@ -1523,13 +1650,18 @@ function updateRegrow() {
       r.at = gameTime + 10;
       continue;
     }
-    showProp(r.rec);
+    if (r.rec.parts) showProp(r.rec);
+    else if (!r.rec.parent) {
+      r.rec.userData.gone = false;
+      scene.add(r.rec);
+    }
     regrowList.splice(i, 1);
   }
 }
 
 // A spot is free for regrowth when nothing is built on it.
 function spaceFreeFor(rec) {
+  if (!rec.parts) return true; // a palm or a bush simply comes back
   return spaceFree(rec.x, rec.z, 0.6);
 }
 
@@ -1560,7 +1692,9 @@ function placeCamera() {
   camera.position.copy(target).add(camOffset());
   camera.lookAt(target);
   camera.updateMatrixWorld();
-  sunPos.set(SUN_OFFSET.x, SUN_OFFSET.y, SUN_OFFSET.z).applyAxisAngle(UP_AXIS, camYaw - Math.PI / 4);
+  // The one sun climbs with the clock: long shadows at dawn and dusk, short at
+  // noon. It keeps turning with the camera, so a turned view keeps its modelling.
+  sunPos.set(SUN_OFFSET.x, 8 + 22 * sunLift(), SUN_OFFSET.z).applyAxisAngle(UP_AXIS, camYaw - Math.PI / 4);
   sun.position.copy(target).add(sunPos);
   sun.target.position.copy(target);
   sun.target.updateMatrixWorld();
@@ -1816,7 +1950,11 @@ function onTap(clientX, clientY) {
   }
 
   if (!hit || type === 'ground') {
-    if (ui.currentSheet()) ui.showSheet(null);
+    // Closing the sheet takes the ring, the ghost and the grid off the map.
+    if (ui.currentSheet()) {
+      ui.showSheet(null);
+      stopBuilding();
+    }
     return;
   }
   if (hit.obj.isInstancedMesh) {
@@ -2102,121 +2240,68 @@ function updateBadges() {
   }
 }
 
-// Windows, lanterns and the campfire glow as the evening comes.
+// Windows, lanterns and the house glow as the evening comes.
 function updateGlow(night) {
   for (const b of state.buildings) M.setGlow(b.mesh, night);
   if (house) M.setGlow(house, night);
   for (const o of glowProps) M.setGlow(o, night);
 }
 
+// A dusting of snow on the roofs: one thin white slab per building, sized from
+// its own bounds. Built only when snow starts, never measured per frame.
+const snowCaps = new Map();
+
+function snowCapFor(mesh) {
+  const box = new THREE.Box3().setFromObject(mesh);
+  const size = box.getSize(new THREE.Vector3());
+  const cap = new THREE.Mesh(
+    new THREE.BoxGeometry(size.x * 0.7, 0.08, size.z * 0.7),
+    M.mat('#edf3f1')
+  );
+  cap.position.set((box.min.x + box.max.x) / 2, box.max.y + 0.01, (box.min.z + box.max.z) / 2);
+  cap.castShadow = false;
+  return cap;
+}
+
+function dropSnowCap(mesh) {
+  const cap = snowCaps.get(mesh);
+  if (!cap) return;
+  scene.remove(cap);
+  snowCaps.delete(mesh);
+}
+
+function updateSnowCaps() {
+  const on = seasonDef().id === 'winter' || state.weather.kind === 'snow';
+  for (let i = -1; i < state.buildings.length; i++) {
+    const mesh = i < 0 ? house : state.buildings[i].mesh;
+    if (!mesh) continue;
+    const cap = snowCaps.get(mesh);
+    if (on && !cap) {
+      const newCap = snowCapFor(mesh);
+      scene.add(newCap);
+      snowCaps.set(mesh, newCap);
+    } else if (!on && cap) {
+      dropSnowCap(mesh);
+    }
+  }
+}
+
 // Trails, fences, lamps and butterflies: always rebuilt, saved or not.
 function setupSiteDecor() {
   if (siteDecorDone) return;
   siteDecorDone = true;
-  const theta = Math.PI * 0.64;
-  const shore = shorePoint(theta);
-
-  // Wide trails: house -> campfire -> beds -> build yard -> shore.
-  pathLine('trailA', -5.0, -0.2, -1.4, 0.9);
-  pathLine('trailB', -1.4, 0.9, -5.2, 2.6);
-  pathLine('trailC', -5.2, 2.6, -6.4, 2.4);
-  pathLine('trailD', -1.4, 0.9, 2.6, -1.6);
-  pathLine('trailE', 2.6, -1.6, 6.4, -3.4);
-  pathLine('trailF', -1.4, 0.9, shore.x + 1.4, shore.z - 2.6);
-  pathLine('trailG', -1.4, 0.9, -6.0, -2.0);
-
-  // a fence around the beds, with an opening onto the trail
-  fenceLine('fenceA', -8.2, 2.2, -4.0, 2.2);
-  fenceLine('fenceB', -8.2, 6.2, 1.0, 6.2);
-  fenceLine('fenceC', -8.2, 2.2, -8.2, 6.2);
-  fenceLine('fenceD', 1.0, 2.2, 1.0, 6.2);
-  fenceLine('fenceE', -1.8, 2.2, 1.0, 2.2);
-  // the player's own removals, from the save, take effect before the trails are drawn
+  // The player's own removals, from the save, take effect before anything else.
   applyRemovedSiteIds(pendingRemovedSite);
-
-  // lanterns along the trail
-  for (const [x, z] of [[-3.4, 1.6], [0.6, 0.2], [3.4, -2.4], [-6.6, 0.4], [-1.0, 5.0]]) {
-    placeDecor(M.createLantern(1), x, z);
-  }
-  placeDecor(M.createSign(0.5), -1.0, 2.3);
-  placeDecor(M.createSign(-2.0), 3.0, -1.2);
-  placeDecor(M.createBench(1), -2.4, 2.0, 0.3);
-  placeDecor(M.createFlowerPot(1), -4.9, 2.2, 0.2);
-  placeDecor(M.createScarecrow(1), -7.2, 4.8, 0.4);
-  placeDecor(M.createHaybale(1), 1.8, 3.6, 0.3);
-
-  // Yard infrastructure: barrels by the house, a cart on the trail, a gate
-  // into the beds, a bridge over the stream and a woodpile at the forest edge.
-  placeDecor(M.createBarrel(), -6.6, 0.2);
-  placeDecor(M.createBarrel(), -6.0, 0.6);
-  placeDecor(M.createCart(), 1.4, 1.6, -0.5);
-  placeDecor(M.createGate(1.2), -1.4, 6.4, 0);
-  placeDecor(M.createWoodpile(), 7.6, -1.2, 0.3);
-  placeDecor(M.createWoodpile(), -9.6, 2.4, 1.1);
-  placeDecor(M.createBridge(3.2), -9.2, -1.2, Math.PI / 2);
-  placeDecor(M.createSign(1.2), 6.8, -3.0);
-
-  // Boats riding the water around the island: a moored fleet, not a crowd.
-  for (const [theta, color] of [[Math.PI * 0.2, '#b5533c'], [Math.PI * 1.05, '#4a7ab0'], [Math.PI * 1.55, '#e8b04a']]) {
-    const cx = Math.cos(theta);
-    const cz = Math.sin(theta);
-    // the coast along this bearing, then out into the water until it is sea
-    const shore = shorePoint(theta);
-    let r = Math.hypot(shore.x, shore.z) + 3.4;
-    while (coastDist(cx * r, cz * r) > -1.2 && r < 120) r += 0.5;
-    const boat = M.createRowboat(color);
-    placeDecor(boat, cx * r, cz * r, theta + Math.PI / 2);
-  }
-
-  // A small stream beside the yard, with stepping stones across it.
-  for (let i = 0; i < 9; i++) {
-    const stream = M.createPathPiece(1);
-    stream.scale.set(0.55, 0.4, 0.55);
-    stream.traverse((o) => {
-      if (o.isMesh) o.material = M.mat('#6fb6c9', { transparent: true, opacity: 0.85 });
-    });
-    placeDecor(stream, -10.4 + i * 0.1, -4.2 + i * 1.1, 0);
-    stream.position.y = 0.03;
-  }
-
-  const bloom = ['#ffd34d', '#f7a8c4', '#ffffff', '#b9a6e8'];
-  for (let i = 0; i < 5; i++) {
-    const bf = M.createButterfly(bloom[i % bloom.length]);
-    bf.position.set(-4 + (i % 3) * 2.4, 0.9, 4.4 + Math.floor(i / 3) * 1.4);
-    bf.userData.cx = -4 + (i % 3) * 2.4;
-    bf.userData.cz = 4.4 + Math.floor(i / 3) * 1.4;
-    bf.userData.r = 1.2 + (i % 3) * 0.35;
-    scene.add(bf);
-    butterflies.push(bf);
-  }
-
   buildSiteProps(scene);
   buildMeadow(scene);
 
-  // Farmhands walk the yard whether the game is new or loaded from a save.
+  // A new farm starts with the house alone: a couple of residents and the
+  // meadow, nothing else. Trails, fences and decor are the player's to build.
   spawnVillager();
   spawnVillager();
-  spawnVillager([VILLAGER_ROUTE[3], VILLAGER_ROUTE[0], VILLAGER_ROUTE[5], VILLAGER_ROUTE[2]]);
-  spawnVillager([VILLAGER_ROUTE[4], VILLAGER_ROUTE[3], VILLAGER_ROUTE[1], VILLAGER_ROUTE[0]]);
-  spawnVillager([VILLAGER_ROUTE[5], VILLAGER_ROUTE[2], VILLAGER_ROUTE[3], VILLAGER_ROUTE[4]]);
-  spawnVillager([VILLAGER_ROUTE[1], VILLAGER_ROUTE[4], VILLAGER_ROUTE[0], VILLAGER_ROUTE[5]]);
 }
 
-// Every pen gets animals, even in a game loaded from a save.
-function fillPens() {
-  for (const b of state.buildings) {
-    if (!b.def.animal) continue;
-    const have = state.animals.filter((a) => a.homeId === b.mesh.uuid).length;
-    for (let i = have; i < 2; i++) {
-      spawnAnimal(b.def.animal, b.x + (Math.random() - 0.5) * 2, b.z + (Math.random() - 0.5) * 2, b.mesh.uuid);
-    }
-  }
-  // Free-range animals wander the yard as well, well away from the beds.
-  if (!state.animals.some((a) => a.homeId === 'yard')) {
-    for (let i = 0; i < 2; i++) spawnAnimal('chicken', 3.0 + i * 0.8, -0.4 + (i % 2) * 0.7, 'yard');
-    spawnAnimal('sheep', 5.4, 0.6, 'yard');
-  }
-}
+// Animals are never given for free: the player buys each one, at its own level.
 
 // A cat and a dog wander the yard, so the farm feels lived in.
 const pets = [];
@@ -2241,11 +2326,7 @@ function spawnPets() {
 
 function setupStarterFarm() {
   setupSiteDecor();
-  if (state.buildings.length) return;
-
-  // A clean start: a tent, a campfire and two beds of crops, nothing more.
-  addBuilding('plot_carrot', -6.4, 3.4, { level: 1, progress: 1, rot: 0.02 });
-  addBuilding('plot_wheat', -3.4, 4.2, { level: 1, progress: 0.5, rot: -0.03 });
+  // A new island starts with the house alone: everything else is the player's.
 }
 
 // Save and load ------------------------------------------------------------
@@ -2274,6 +2355,9 @@ function writeSave() {
       research: state.research,
       workers: state.workers,
       removedDecor: state.removedDecor,
+      gift: state.gift,
+      season: state.season,
+      seasonT: state.seasonT,
       weather: state.weather,
       settings: state.settings,
       zones: ZONES.map((z) => z.open),
@@ -2291,7 +2375,8 @@ function writeSave() {
         kind: a.kind,
         x: a.mesh.position.x,
         z: a.mesh.position.z,
-        homeId: a.homeId,
+        // the index of its own building, because a mesh uuid changes on reload
+        home: state.buildings.findIndex((b) => b.mesh.uuid === a.homeId),
         fed: a.fed,
         ready: a.ready,
         t: a.t,
@@ -2324,9 +2409,11 @@ function loadSave() {
   if (Array.isArray(s.workers) && s.workers.length) state.workers = s.workers;
   if (s.weather) Object.assign(state.weather, s.weather);
   if (Array.isArray(s.removedDecor)) state.removedDecor = s.removedDecor;
+  state.gift = Boolean(s.gift);
+  state.season = typeof s.season === 'number' ? s.season % SEASONS.length : 1;
+  state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
   pendingRemovedSite = Array.isArray(s.removedSite) ? s.removedSite : [];
-  document.body.dataset.weather = state.weather.kind;
-  ui.setWeather(WEATHER[state.weather.kind]);
+  applyWeather(state.weather.kind);
   Object.assign(state.settings, s.settings || {});
   setSound(state.settings.sound);
   applyQuality();
@@ -2348,14 +2435,41 @@ function loadSave() {
   }
   for (const a of s.animals || []) {
     if (!ANIMALS[a.kind]) continue;
-    spawnAnimal(a.kind, a.x, a.z, a.homeId, a);
+    // An animal lives in its own building; free-range animals from an older save
+    // have no home and simply leave.
+    const home = typeof a.home === 'number' ? state.buildings[a.home] : null;
+    if (!home) continue;
+    spawnAnimal(a.kind, a.x, a.z, home.mesh.uuid, a);
   }
 }
 
 // Start ---------------------------------------------------------------------
 
+// Loading progress: the island is built in one synchronous pass, so each step sets
+// the bar and yields once, letting the browser paint it before the next step.
+function loadingStep(p, text) {
+  const splash = document.getElementById('splash');
+  if (splash) {
+    splash.querySelector('.splash-bar i').style.width = `${Math.round(p * 100)}%`;
+    splash.querySelector('.splash-sub').textContent = text;
+  }
+  return new Promise((done) => setTimeout(done, 16));
+}
+
+function hideSplash() {
+  const splash = document.getElementById('splash');
+  if (!splash) return;
+  splash.classList.add('hide');
+  setTimeout(() => splash.remove(), 700);
+}
+
+tgUser = initTelegram();
+await loadingStep(0.05, 'Просыпаемся на острове…');
 buildWorld(scene);
+await loadingStep(0.35, 'Сажаем деревья и траву…');
 loadSave();
+document.body.dataset.season = seasonDef().id;
+refreshWeatherChip();
 rebuildHouse();
 initFx(scene, camera);
 
@@ -2363,32 +2477,31 @@ initFx(scene, camera);
 const rain = M.createRain();
 scene.add(rain);
 
-const campfire = M.createCampfire();
-campfire.position.set(-1, 0, 0);
-M.aoDisc(campfire, 1);
-scene.add(campfire);
-addBlocker(-1, 0, 0.9, campfire);
-announcers.push({ kind: 'fire', mesh: campfire });
-
-const woodpile = M.createWoodpile();
-woodpile.position.set(4, 0, 2);
-woodpile.rotation.y = 0.4;
-M.aoDisc(woodpile, 0.8);
-scene.add(woodpile);
-addBlocker(4, 2, 1, woodpile);
+// The evening's one real light: the warm windows of the house, cheap and small.
+fireLight = new THREE.PointLight('#ffb469', 0, 12, 2);
+fireLight.position.set(-5, 1.4, -1);
+scene.add(fireLight);
 
 for (let i = 0; i < 3; i++) state.orders.push(makeOrder());
 
+await loadingStep(0.6, 'Ставим дом и жителей…');
 setupStarterFarm();
-fillPens();
-spawnPets();
+// The saved season repaints the island, the meadow included, before the first frame.
+applySeason(seasonDef().id);
 glowNight = 1 - daylight();
 updateGlow(glowNight);
-document.body.dataset.weather = state.weather.kind;
-ui.setWeather(WEATHER[state.weather.kind]);
+// A save from another season may carry weather this season never has.
+if (!SEASON_WEATHER[seasonDef().id][state.weather.kind]) {
+  state.weather.kind = weatherPick();
+  state.weather.t = 90;
+}
+applyWeather(state.weather.kind);
 
+await loadingStep(0.85, 'Оживляем ферму…');
 fillIcons();
 setSound(state.settings.sound);
+// A browser only lets audio start on a gesture: the first touch begins the theme.
+window.addEventListener('pointerdown', () => startMusic(), { once: true });
 applyQuality();
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 120));
@@ -2397,14 +2510,9 @@ resize();
 placeCamera();
 render();
 
-// The splash stays for a moment, then fades into the island itself.
-const splash = document.getElementById('splash');
-if (splash) {
-  setTimeout(() => {
-    splash.classList.add('hide');
-    setTimeout(() => splash.remove(), 700);
-  }, 1100);
-}
+// The bar reaches the end, the card holds a moment, then the island shows.
+await loadingStep(1, 'Готово');
+setTimeout(hideSplash, 450);
 
 ui.bindTabs({
   build: () => openSheet('build'),
@@ -2415,8 +2523,7 @@ ui.bindTabs({
 });
 ui.bindClose(() => {
   ui.showSheet(null);
-  setGridVisible(false);
-  if (ghost) ghost.visible = false;
+  stopBuilding();
   render();
 });
 ui.bindBuildControls({
@@ -2431,10 +2538,7 @@ ui.bindBuildControls({
   },
   onPlace: () => placeBuilding(),
   onCancel: () => {
-    hasMarker = false;
-    if (marker) marker.visible = false;
-    if (ghost) ghost.visible = false;
-    setGridVisible(false);
+    stopBuilding();
     ui.showSheet(null);
     sfx('click');
     render();
@@ -2461,40 +2565,55 @@ function daylight() {
   return Math.max(0, Math.sin(((h - 5.5) / 13) * Math.PI));
 }
 
+// How high the sun stands: 1 at noon, low at dawn and dusk, waiting at night.
+function sunLift() {
+  if (!state.settings.night) return 0.6; // a settled day, an even shadow
+  return 0.12 + 0.88 * daylight();
+}
+
+// A new size needs a fresh map: dispose the old one, so the GPU frees it.
+function setShadowSize(size) {
+  if (sun.shadow.mapSize.x === size) return;
+  sun.shadow.mapSize.set(size, size);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  renderer.shadowMap.needsUpdate = true;
+}
+
 // Graphics quality: pixel ratio, shadow map size and shadow cost.
 function applyQuality() {
   const q = state.settings.quality;
   // Auto: sharp but phone-friendly. Medium: lighter for weak phones. High: opt-in.
-  const cap = q === 'high' ? 2 : q === 'medium' ? 1.25 : 1.5;
+  // Auto keeps the phone's own sharpness up to 2x: a lower cap reads as soap.
+  const cap = q === 'high' ? 3 : q === 'medium' ? 1.25 : 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
-  const size = q === 'high' ? 2048 : 1024;
-
-  if (sun.shadow.mapSize.x !== size) {
-    sun.shadow.mapSize.set(size, size);
-    if (sun.shadow.map) {
-      sun.shadow.map.dispose();
-      sun.shadow.map = null;
-    }
-  }
+  setShadowSize(q === 'high' ? 2048 : 1024);
   renderer.shadowMap.needsUpdate = true;
   resize();
 }
 
-// If the phone struggles, soften the resolution a little, never to a blur.
+// If the phone struggles, soften the resolution a little, never to a blur, and
+// only then the shadow map: after the frame rate, the shadow pass is the cost.
 let slowFrames = 0;
 let quietFrames = 0;
 function watchFps(dt) {
   if (state.settings.quality === 'high') return;
   if (dt > 0.032) slowFrames++;
   else quietFrames++;
-  if (slowFrames > 120 && quietFrames < 40) {
-    slowFrames = 0;
-    quietFrames = 0;
-    if (renderer.getPixelRatio() > 1) {
-      renderer.setPixelRatio(1);
-      resize();
-      ui.toast('Качество снижено для плавности');
-    }
+  if (slowFrames <= 120 || quietFrames >= 40) return;
+  slowFrames = 0;
+  quietFrames = 0;
+  if (renderer.getPixelRatio() > 1) {
+    renderer.setPixelRatio(1);
+    resize();
+    ui.toast('Качество снижено для плавности');
+    return;
+  }
+  if (sun.shadow.mapSize.x > 512) {
+    setShadowSize(512);
+    ui.toast('Тени стали легче для плавности');
   }
 }
 
@@ -2506,12 +2625,20 @@ function updateSky(dt) {
   sky.lerp(DUSK_SKY, dusk * 0.55);
   const w = weatherLight(d, night);
   if (w.sky > 0.01) sky.lerp(sunTmp2.set(state.weather.kind === 'fog' ? '#c9d6d8' : '#9fb6c4'), w.sky * 0.45);
+  // The season tints the sky a little by day, so summer and winter read apart.
+  const tint = SEASON_SKY[seasonDef().id];
+  if (tint && d > 0.05) sky.lerp(tint, 0.18 * d);
   scene.background.copy(sky);
   const sunColor = sunTmp.copy(DUSK_SUN).lerp(DAY_SUN, Math.min(1, d * 1.3));
   sun.color.copy(sunColor);
   sun.intensity = (0.15 + 2.3 * d) * w.sun;
-  hemi.intensity = (0.2 + 0.75 * d) * w.hemi;
-  fill.intensity = 0.1 + 0.25 * d;
+  // A moonlit floor keeps the night readable, and still a night.
+  hemi.intensity = Math.max(0.42, 0.2 + 0.75 * d + 0.3 * dusk) * w.hemi;
+  // The ground bounce cools at night, so dusk reads warm instead of green.
+  hemi.groundColor.copy(NIGHT_GROUND).lerp(DAY_GROUND, Math.min(1, d * 1.4));
+  fill.intensity = Math.max(0.26, 0.1 + 0.25 * d);
+  // The house windows are the one real light of the evening, and only after dark.
+  if (fireLight) fireLight.intensity = 1.8 * night * night;
   // Fog closes in on a misty day, so the far shore melts away.
   if (w.fog > 0.01) {
     if (!scene.fog) scene.fog = new THREE.Fog(sky.getHex(), 30, 120);
@@ -2526,15 +2653,9 @@ function updateSky(dt) {
 
 const clock = new THREE.Clock();
 
-let splashGone = false;
 function frame() {
   requestAnimationFrame(frame);
   if (document.hidden) return; // no work and no heat while backgrounded
-  if (!splashGone) {
-    // the first frame is on screen: fade the loading card away, once
-    splashGone = true;
-    document.getElementById('splash')?.classList.add('done');
-  }
 
   const dt = Math.min(clock.getDelta(), 0.05);
   gameTime += dt;
@@ -2602,9 +2723,11 @@ function frame() {
     M.animateAnimal(pet, gameTime, dt);
   }
 
-  // Energy, mood and the clock; sunshine is good for both.
+  // Energy, mood and the clock; sunshine is good for both, while rain and fog
+  // slow the rest down, and the night restores slower than the day.
   const sunny = state.weather.kind === 'sun';
-  state.energy = Math.min(maxEnergy(), state.energy + dt * (sunny ? 0.72 : 0.5));
+  const damp = state.weather.kind === 'rain' || state.weather.kind === 'fog' ? 0.8 : 1;
+  state.energy = Math.min(maxEnergy(), state.energy + dt * (sunny ? 0.72 : 0.5) * damp * (0.55 + 0.45 * daylight()));
   if (sunny) state.mood = Math.min(100, state.mood + dt * 0.05);
   if (state.animals.some((a) => !a.fed && !a.ready)) state.mood = Math.max(0, state.mood - dt * 0.12);
   state.minutes = state.settings.night ? (state.minutes + dt * MIN_PER_SEC) % 1440 : 12 * 60;
@@ -2614,6 +2737,17 @@ function frame() {
     ui.setClock(state.minutes);
   }
   const night = updateSky(dt);
+  nightGift(night);
+  // A season lasts a few minutes of play, then the island turns.
+  state.seasonT += dt;
+  if (state.seasonT >= SEASON_SECONDS) {
+    state.seasonT = 0;
+    nextSeason();
+  }
+  // Falling weather follows the camera; rain and snow share one shader cloud.
+  rain.position.set(target.x, 0, target.z);
+  M.animateRain(rain, gameTime, state.weather.kind);
+  tickMusic();
 
   // Live things in the world
   updateFx(dt);
@@ -2650,6 +2784,8 @@ function frame() {
 
   if (uiTimer > 0.5) {
     uiTimer = 0;
+    // Snow arrives on new roofs and leaves when it thaws.
+    updateSnowCaps();
     if (Math.abs(night - glowNight) > 0.02) {
       glowNight = night;
       updateGlow(night);

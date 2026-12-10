@@ -237,13 +237,6 @@ export function createBoulder() {
   return g;
 }
 
-export function createStump() {
-  const g = new THREE.Group();
-  part(g, geo.cyl, mat('#6b4a2e'), 0, 0.18, 0, 0.36, 0.36, 0.36);
-  part(g, geo.cyl, mat('#d9b98a'), 0, 0.37, 0, 0.32, 0.04, 0.32);
-  return g;
-}
-
 export function createPebbles() {
   const g = new THREE.Group();
   for (let i = 0; i < 4; i++) {
@@ -1513,7 +1506,8 @@ export function createBuildGrid(size = 44, step = 1) {
 }
 
 
-// Rain: one point cloud, moved entirely on the GPU by a time uniform.
+// Falling weather: one point cloud, moved entirely on the GPU by a time uniform.
+// Rain is a quick cold streak, snow a slow white flake: the same cloud serves both.
 export function createRain() {
   const n = 700;
   const pos = new Float32Array(n * 3);
@@ -1527,19 +1521,31 @@ export function createRain() {
   const matRain = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: {
+      uTime: { value: 0 },
+      uSpeed: { value: 14 },
+      uSize: { value: 2 },
+      uColor: { value: new THREE.Color('#b8d6f2') },
+      uOpacity: { value: 0.55 },
+    },
     vertexShader: `
       uniform float uTime;
+      uniform float uSpeed;
+      uniform float uSize;
       void main() {
         vec3 p = position;
-        p.y = mod(p.y - uTime * 14.0, 22.0);
+        p.y = mod(p.y - uTime * uSpeed, 22.0);
+        // flakes drift sideways while the rain falls straight
+        p.x += sin(uTime * 0.9 + p.z * 0.7) * uSpeed * 0.06;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = 2.0;
+        gl_PointSize = uSize;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
       void main() {
-        gl_FragColor = vec4(0.72, 0.84, 0.95, 0.55);
+        gl_FragColor = vec4(uColor, uOpacity);
       }`,
   });
   const rain = new THREE.Points(geoRain, matRain);
@@ -1548,9 +1554,18 @@ export function createRain() {
   return rain;
 }
 
-export function animateRain(rain, t, on) {
-  rain.visible = on;
-  if (on) rain.material.uniforms.uTime.value = t;
+// kind is 'rain', 'snow' or anything else: only falling weather is drawn.
+export function animateRain(cloud, t, kind) {
+  const on = kind === 'rain' || kind === 'snow';
+  cloud.visible = on;
+  if (!on) return;
+  const u = cloud.material.uniforms;
+  const snow = kind === 'snow';
+  u.uTime.value = t;
+  u.uSpeed.value = snow ? 3.2 : 14;
+  u.uSize.value = snow ? 3.6 : 2;
+  u.uColor.value.set(snow ? '#ffffff' : '#b8d6f2');
+  u.uOpacity.value = snow ? 0.9 : 0.55;
 }
 
 // Infrastructure props: barrels, a cart, a gate, a small bridge.

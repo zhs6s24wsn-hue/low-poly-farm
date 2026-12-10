@@ -58,9 +58,32 @@ export function toast(msg) {
 
 const SHEETS = { build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu' };
 
+// A closing panel slides away for a moment before it is hidden, so switching
+// tabs reads as one move instead of a jump cut.
+function closeSheet(key, el) {
+  if (!el || el.hidden) return;
+  el.classList.add('closing');
+  setTimeout(() => {
+    if (sheet === key) {
+      el.classList.remove('closing');
+      return;
+    }
+    el.hidden = true;
+    el.classList.remove('closing');
+  }, 160);
+}
+
 export function showSheet(name) {
   sheet = name;
-  for (const [key, id] of Object.entries(SHEETS)) $(id).hidden = key !== name;
+  for (const [key, id] of Object.entries(SHEETS)) {
+    const el = $(id);
+    if (key === name) {
+      el.hidden = false;
+      el.classList.remove('closing');
+    } else if (el && !el.hidden) {
+      closeSheet(key, el);
+    }
+  }
   $('info').hidden = true;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   if (name === 'map') drawMinimap();
@@ -116,6 +139,9 @@ export function closeInfo() {
 
 export function renderOrders(rows, onFulfill) {
   const box = $('order-list');
+  // A redraw keeps the list's place, so a scrolled order never jumps away.
+  const scroll = box.closest('.sheet-body');
+  const top = scroll ? scroll.scrollTop : 0;
   box.innerHTML = '';
   if (!rows.length) box.innerHTML = '<p class="muted">Заказов пока нет</p>';
   rows.forEach((r, i) => {
@@ -127,6 +153,7 @@ export function renderOrders(rows, onFulfill) {
     el.appendChild(goButton(r.can ? 'Сдать' : 'Мало', () => onFulfill(i), { disabled: !r.can }));
     box.appendChild(el);
   });
+  if (scroll) scroll.scrollTop = top;
 }
 
 export function renderMap(data, onZone) {
@@ -246,6 +273,9 @@ export function renderBuild(cats, activeCat, options, selectedId, h) {
 
 export function renderFarm(data, h) {
   const box = $('farm-body');
+  // A redraw keeps the panel's place: progress changed, not the page.
+  const scroll = box.closest('.sheet-body');
+  const top = scroll ? scroll.scrollTop : 0;
   box.innerHTML = '';
 
   const head = (text) => {
@@ -320,11 +350,38 @@ export function renderFarm(data, h) {
     grid.appendChild(el);
   }
   box.appendChild(grid);
+  if (scroll) scroll.scrollTop = top;
+}
+
+// The player's card at the top of the menu: a Telegram photo, or the first letter
+// of the name while there is none (or it fails to load).
+function profileCard(p) {
+  const el = document.createElement('div');
+  el.className = 'profile';
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar';
+  avatar.textContent = (p.name || '?').trim().charAt(0).toUpperCase();
+  if (p.photo) {
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => avatar.replaceChildren(img);
+    img.src = p.photo;
+  }
+  const info = document.createElement('div');
+  info.className = 'profile-info';
+  const name = document.createElement('b');
+  name.textContent = p.name;
+  const sub = document.createElement('span');
+  sub.textContent = p.sub;
+  info.append(name, sub);
+  el.append(avatar, info);
+  return el;
 }
 
 export function renderMenu(data, h) {
   const box = $('menu-body');
   box.innerHTML = '';
+  if (data.profile) box.appendChild(profileCard(data.profile));
 
   const head = (text) => {
     const el = document.createElement('div');
