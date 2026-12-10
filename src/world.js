@@ -118,10 +118,10 @@ export function spaceFree(x, z, r, except = null) {
   return blockers.every((b) => b.obj.userData.gone || b.obj === except || Math.hypot(b.x - x, b.z - z) >= b.r + r);
 }
 
-// Where an animal may stand: on dry land, off the trail, and clear of the sea edge.
+// Where an animal may stand: on dry land, clear of the sea edge and the trails.
 export function animalSpotOk(x, z) {
   if (coastDist(x, z) < 2.2) return false;
-  return distToLine(x, z, PATH) > 0.7;
+  return !nearPath(x, z);
 }
 
 // A building needs open land: not in the sea, not on the beach, clear space.
@@ -130,7 +130,6 @@ export function canBuild(x, z, r) {
   if (!zone) return false;
   // Filled coves are dry land, even though the coast line has not moved.
   if (zone.kind !== 'fill' && coastDist(x, z) < 3.2 + r) return false;
-  if (distToLine(x, z, PATH) < 0.9 + r) return false;
   return spaceFree(x, z, r);
 }
 
@@ -225,7 +224,8 @@ export function buildMeadow(scene) {
       if (dc < 3) continue;
       // keep the trails clear, but let grass and flowers grow on the meadow
       if (distToLine(x, z, PATH) < 1.0) continue;
-      if (layer.y < 0.2 && nearPath(x, z)) continue;
+      // nothing grows on a trail: it is bare, light earth
+      if (nearPath(x, z)) continue;
       pos.set(x, layer.y + heightAt(x, z), z);
       q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
       const s = layer.scale[0] + Math.random() * (layer.scale[1] - layer.scale[0]);
@@ -436,8 +436,8 @@ export function buildSiteProps(scene) {
     // the records behind each instance, so a tap can find the tile it hit
     mesh.userData.records = paths;
     mesh.userData.siteKind = 'path';
-    const edgeGeo = new THREE.BoxGeometry(0.26, 0.14, 0.2);
-    const edges = new THREE.InstancedMesh(edgeGeo, mat('#a89e8e'), paths.length * 2);
+    const edgeGeo = new THREE.BoxGeometry(0.26, 0.12, 0.2);
+    const edges = new THREE.InstancedMesh(edgeGeo, mat('#cbb996'), paths.length * 2);
     edges.castShadow = false;
     edges.receiveShadow = true;
     const color = new THREE.Color();
@@ -447,8 +447,8 @@ export function buildSiteProps(scene) {
       tmpQ.setFromAxisAngle(UP, t.rot);
       tmpM.compose(tmpP.set(t.x, y, t.z), tmpQ, tmpS.set(1, 1, 1));
       mesh.setMatrixAt(i, tmpM);
-      color.set(t.kind === 1 ? '#d8b98c' : '#cfae7e');
-      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.025);
+      color.set(t.kind === 1 ? '#e8d7b1' : '#ddcaa3');
+      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.02);
       mesh.setColorAt(i, color);
       for (let k = 0; k < 2; k++) {
         const side = k ? 1 : -1;

@@ -2899,3 +2899,42 @@ body[data-weather="rain"]::before {
 :root {
   --dock: calc(56px + var(--safe-bottom));
 }
+
+
+/* The loading picture wears the season too: a thin wash of its own colours,   */
+/* and in winter a little snow, so the same art changes with the year.         */
+#splash[data-season="spring"] .splash-stage::after,
+#splash[data-season="summer"] .splash-stage::after,
+#splash[data-season="autumn"] .splash-stage::after,
+#splash[data-season="winter"] .splash-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#splash[data-season="spring"] .splash-stage::after {
+  background: linear-gradient(180deg, rgba(150, 220, 140, 0.18), rgba(140, 210, 130, 0.06));
+}
+
+#splash[data-season="summer"] .splash-stage::after {
+  background: none;
+}
+
+#splash[data-season="autumn"] .splash-stage::after {
+  background: linear-gradient(180deg, rgba(255, 170, 70, 0.3), rgba(150, 90, 20, 0.22));
+}
+
+#splash[data-season="winter"] .splash-stage::after {
+  background:
+    linear-gradient(180deg, rgba(212, 236, 250, 0.48), rgba(200, 226, 246, 0.28)),
+    radial-gradient(rgba(255, 255, 255, 0.8) 1.1px, transparent 1.5px);
+  background-size: auto, 26px 34px;
+  animation: snow-fall 9s linear infinite;
+}
+
+/* the live card stays above the wash */
+#splash .splash-card {
+  z-index: 2;
+}

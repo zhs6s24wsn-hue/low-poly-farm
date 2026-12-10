@@ -1839,9 +1839,20 @@ function markerUnderCrosshair() {
   ui.setPlaceEnabled(canPlaceAt(x, z));
 }
 
+// Screen pixels to the camera's space. The canvas rectangle is used, not the
+// window: in a Telegram full-screen view the window is taller than the canvas,
+// and the tap would land somewhere else entirely (a tree across the map).
+function setNdc(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  return ndc;
+}
+
 function pick(clientX, clientY, types) {
-  ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
+  ray.setFromCamera(setNdc(clientX, clientY), camera);
   for (const hit of ray.intersectObjects(scene.children, true)) {
     let o = hit.object;
     while (o && !o.userData.type) o = o.parent;
@@ -1852,8 +1863,7 @@ function pick(clientX, clientY, types) {
 
 // Takes away a building, a trail, a fence, or a tree and stone under the finger.
 function removeSiteAt(clientX, clientY) {
-  ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
+  ray.setFromCamera(setNdc(clientX, clientY), camera);
   for (const hit of ray.intersectObjects(scene.children, true)) {
     let node = hit.object;
     while (node && !node.userData.type) node = node.parent;

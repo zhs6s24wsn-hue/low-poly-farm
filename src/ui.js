@@ -1,6 +1,15 @@
 import { ICONS } from './icons.js';
 
-const $ = (id) => document.getElementById(id);
+// One lookup per element, kept for the whole game: the HUD is read every frame
+// and getElementById on every call is wasted work.
+const elements = new Map();
+const $ = (id) => {
+  let el = elements.get(id);
+  if (el) return el;
+  el = document.getElementById(id);
+  if (el) elements.set(id, el);
+  return el;
+};
 let toastTimer = 0;
 let sheet = null;
 let mapData = null;

@@ -166,6 +166,31 @@
       }
     }, 25000);
   </script>
+  <script>
+    // The loading picture wears the season the farm is in: the same art tinted
+    // for winter, summer, autumn or spring, so the seasons read everywhere.
+    (() => {
+      const names = {
+        0: ['spring', '🌸 Весна'],
+        1: ['summer', '☀️ Лето'],
+        2: ['autumn', '🍂 Осень'],
+        3: ['winter', '❄️ Зима'],
+      };
+      let season = 1;
+      try {
+        const save = JSON.parse(localStorage.getItem('tikha-bukhta-v4') || 'null');
+        if (save && typeof save.season === 'number') season = save.season % 4;
+      } catch (e) {
+        season = 1;
+      }
+      const splash = document.getElementById('splash');
+      if (!splash) return;
+      const [id, label] = names[season] || names[1];
+      splash.dataset.season = id;
+      const sub = splash.querySelector('.splash-sub');
+      if (sub) sub.textContent = `${label} · Подготовка фермы…`;
+    })();
+  </script>
   <script type="module" src="./src/game.js"></script>
 </body>
 </html>
