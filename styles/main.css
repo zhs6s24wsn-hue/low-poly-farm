@@ -2938,3 +2938,13 @@ body[data-weather="rain"]::before {
 #splash .splash-card {
   z-index: 2;
 }
+
+
+/* Winter on the picture is a light veil, not a wash that bleaches the art */
+#splash[data-season="winter"] .splash-stage::after {
+  background:
+    linear-gradient(180deg, rgba(212, 236, 250, 0.22), rgba(200, 226, 246, 0.12)),
+    radial-gradient(rgba(255, 255, 255, 0.7) 1px, transparent 1.4px);
+  background-size: auto, 34px 44px;
+  animation: snow-fall 12s linear infinite;
+}

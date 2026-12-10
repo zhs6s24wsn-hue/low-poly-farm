@@ -32,8 +32,8 @@ const SEASON_CROWNS = {
     leaf: ['#e08a3c', '#d9722c', '#e8b04a'],
   },
   winter: {
-    pine: ['#31563c', '#3a6042', '#dfe8e5', '#2c4a36'],
-    leaf: ['#8aa45e', '#93ab63', '#e6edea'],
+    pine: ['#3b5c48', '#446651', '#e2eae6', '#36543f'],
+    leaf: ['#a3b89c', '#b2c6ab', '#e8efea'],
   },
 };
 const SEASON_SAND = { spring: SAND, summer: SAND, autumn: '#dcc48b', winter: '#dbe3e1' };

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
-  SEASONS, SEASON_SECONDS, SEASON_WEATHER,
+  SEASONS, SEASON_WEATHER,
 } from './config.js';
 import * as M from './models.js';
 import {
@@ -59,7 +59,7 @@ function freshState() {
     ship: null,
     shipTimer: 90,
     gift: false,
-    season: 1,
+    season: realSeason(),
     seasonT: 0,
     marketHot: 'wheat',
     marketHotTimer: 150,
@@ -1216,6 +1216,16 @@ function seasonDef() {
   return SEASONS[state.season % SEASONS.length];
 }
 
+// The island keeps the real calendar, so December is winter in the game too:
+// winter (Dec–Feb), spring (Mar–May), summer (Jun–Aug), autumn (Sep–Nov).
+function realSeason() {
+  const m = new Date().getMonth(); // 0 = January
+  if (m === 11 || m < 2) return 3;
+  if (m < 5) return 0;
+  if (m < 8) return 1;
+  return 2;
+}
+
 // Night and day are read from the same clock the sky follows.
 function isNight() {
   return state.settings.night && daylight() < 0.12;
@@ -1254,17 +1264,7 @@ function weatherPick() {
   return 'clear';
 }
 
-// A new season: the island is recoloured and the weather starts over.
-function nextSeason() {
-  state.season = (state.season + 1) % SEASONS.length;
-  const s = seasonDef();
-  applySeason(s.id);
-  state.weather.t = 90 + Math.random() * 60;
-  document.body.dataset.season = s.id;
-  applyWeather(weatherPick());
-  ui.toast(`${s.icon} ${s.name}: остров переменился`);
-  sfx('level');
-}
+// The season comes from the real calendar, so there is no in-game season timer.
 
 // Weather changes the light and the air, never with per-frame allocations.
 const weatherLightNow = { sun: 1, hemi: 1, sky: 0, fog: 0 };
@@ -2263,14 +2263,35 @@ function updateGlow(night) {
 // its own bounds. Built only when snow starts, never measured per frame.
 const snowCaps = new Map();
 
+// A light cap of snow on the roof: it is sized from the widest mesh of the
+// building (its roof), never from a mast or smoke above it, so it lies on the
+// tiles instead of floating in the air.
 function snowCapFor(mesh) {
-  const box = new THREE.Box3().setFromObject(mesh);
-  const size = box.getSize(new THREE.Vector3());
+  const box = new THREE.Box3();
+  const size = new THREE.Vector3();
+  let widest = null;
+  mesh.traverse((o) => {
+    if (!o.isMesh) return;
+    box.setFromObject(o);
+    box.getSize(size);
+    const area = size.x * size.z;
+    if (!widest || area > widest.area) {
+      widest = {
+        area,
+        w: size.x,
+        d: size.z,
+        y: box.max.y,
+        cx: (box.min.x + box.max.x) / 2,
+        cz: (box.min.z + box.max.z) / 2,
+      };
+    }
+  });
+  if (!widest) return null;
   const cap = new THREE.Mesh(
-    new THREE.BoxGeometry(size.x * 0.7, 0.08, size.z * 0.7),
+    new THREE.BoxGeometry(widest.w * 0.86, 0.08, widest.d * 0.86),
     M.mat('#edf3f1')
   );
-  cap.position.set((box.min.x + box.max.x) / 2, box.max.y + 0.01, (box.min.z + box.max.z) / 2);
+  cap.position.set(widest.cx, widest.y + 0.02, widest.cz);
   cap.castShadow = false;
   return cap;
 }
@@ -2290,6 +2311,7 @@ function updateSnowCaps() {
     const cap = snowCaps.get(mesh);
     if (on && !cap) {
       const newCap = snowCapFor(mesh);
+      if (!newCap) continue;
       scene.add(newCap);
       snowCaps.set(mesh, newCap);
     } else if (!on && cap) {
@@ -2434,7 +2456,8 @@ function loadSave() {
   if (s.weather) Object.assign(state.weather, s.weather);
   if (Array.isArray(s.removedDecor)) state.removedDecor = s.removedDecor;
   state.gift = Boolean(s.gift);
-  state.season = typeof s.season === 'number' ? s.season % SEASONS.length : 1;
+  // The real calendar decides the season, so a December save opens in winter.
+  state.season = realSeason();
   state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
   pendingRemovedSite = Array.isArray(s.removedSite) ? s.removedSite : [];
   applyWeather(state.weather.kind);
@@ -2475,7 +2498,9 @@ function loadingStep(p, text) {
   const splash = document.getElementById('splash');
   if (splash) {
     splash.querySelector('.splash-bar i').style.width = `${Math.round(p * 100)}%`;
-    splash.querySelector('.splash-sub').textContent = text;
+    // the season stays in the card, so the winter art is not overwritten by a step
+    const s = seasonDef();
+    splash.querySelector('.splash-sub').textContent = `${s.icon} ${s.name} · ${text}`;
   }
   return new Promise((done) => setTimeout(done, 16));
 }
@@ -2762,12 +2787,6 @@ function frame() {
   }
   const night = updateSky(dt);
   nightGift(night);
-  // A season lasts a few minutes of play, then the island turns.
-  state.seasonT += dt;
-  if (state.seasonT >= SEASON_SECONDS) {
-    state.seasonT = 0;
-    nextSeason();
-  }
   // Falling weather follows the camera; rain and snow share one shader cloud.
   rain.position.set(target.x, 0, target.z);
   M.animateRain(rain, gameTime, state.weather.kind);

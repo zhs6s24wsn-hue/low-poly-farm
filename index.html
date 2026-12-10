@@ -176,13 +176,9 @@
         2: ['autumn', '🍂 Осень'],
         3: ['winter', '❄️ Зима'],
       };
-      let season = 1;
-      try {
-        const save = JSON.parse(localStorage.getItem('tikha-bukhta-v4') || 'null');
-        if (save && typeof save.season === 'number') season = save.season % 4;
-      } catch (e) {
-        season = 1;
-      }
+      // the real calendar decides the season, exactly as the game does
+      const month = new Date().getMonth(); // 0 = January
+      const season = month === 11 || month < 2 ? 3 : month < 5 ? 0 : month < 8 ? 1 : 2;
       const splash = document.getElementById('splash');
       if (!splash) return;
       const [id, label] = names[season] || names[1];
