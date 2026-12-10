@@ -166,14 +166,16 @@ function look() {
   return snowy ? 'winter' : season;
 }
 
-// Distance to the nearest cleared trail tile. A trail is painted into the ground,
-// so its edge is a soft blend instead of a staircase of grid squares.
-function pathDist(x, z) {
-  let best = Infinity;
+// How much cleared trail covers a point. A tile covers its whole square and the
+// edge is smoothed, so a run of tiles reads as one band, never as loose blobs.
+function pathCover(x, z) {
+  let best = 0;
   for (const p of sitePaths) {
     if (p.removed) continue;
-    const d = Math.hypot(p.x - x, p.z - z);
-    if (d < best) best = d;
+    // a tile is fully bare up to its own edge, and only its rim fades
+    const d = Math.max(Math.abs(p.x - x), Math.abs(p.z - z));
+    const k = d <= 1 ? 1 : Math.max(0, (1.3 - d) / 0.3);
+    if (k > best) best = k;
   }
   return best;
 }
@@ -195,11 +197,10 @@ function colorAt(cx, cz, c) {
   const w = 0.18 * Math.sin(cx * 0.21 + cz * 0.17);
   if (w > 0) c.lerp(mixC.set(g[3]), w);
   else c.offsetHSL(0, 0, w * 0.35);
-  // a cleared trail: the grass is gone and brown earth shows, with a soft edge
-  const pd = pathDist(cx, cz);
-  if (pd < 1.6) {
-    const k = Math.min(1, (1.6 - pd) / 0.9);
-    c.lerp(mixA.set(s === 'winter' ? '#c6b295' : '#cbb48d'), k * k);
+  // a cleared trail: the grass is gone and brown earth shows, flat and even
+  const cover = pathCover(cx, cz);
+  if (cover > 0.01) {
+    c.lerp(mixA.set(s === 'winter' ? '#c3a97e' : '#c2a273'), cover * cover);
   }
   return c;
 }
@@ -269,8 +270,8 @@ export function buildMeadow(scene) {
 
 function buildGround(scene) {
   const size = HALF * 2;
-  // fine enough vertices that a cleared trail paints as a smooth brown strip
-  groundGeo = new THREE.PlaneGeometry(size, size, 128, 128).rotateX(-Math.PI / 2);
+  // fine enough vertices that a cleared trail paints as an even brown strip
+  groundGeo = new THREE.PlaneGeometry(size, size, 160, 160).rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
   groundGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
@@ -732,10 +733,11 @@ export function worldSnapshot() {
 
 export function buildWorld(scene) {
   // The island comes with trails of its own: cleared brown earth, easy to walk
-  // on. The player can lengthen them or take them away later.
+  // on. The tiles touch, so the band is unbroken, and the player can lengthen
+  // them or take them away later.
   const trail = [
-    [-3, 1], [-2, 1], [-1, 1], [0, 2], [1, 2], [2, 3], [3, 3], [4, 4],
-    [-2, 2], [-1, 3], [0, 4], [-4, 2],
+    [-3, 1], [-2, 1], [-1, 1], [0, 1], [1, 2], [2, 2], [3, 2], [4, 3],
+    [-1, 2], [0, 3], [1, 4],
   ];
   for (const [x, z] of trail) addPathTile(x, z, 0);
   buildGround(scene);

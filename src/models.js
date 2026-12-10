@@ -908,7 +908,6 @@ export function createCampfire() {
   }
   part(g, geo.box, mat('#6b4a2e'), 0, 0.14, 0, 1.1, 0.22, 0.22);
   part(g, geo.box, mat('#6b4a2e'), 0, 0.14, 0, 0.22, 0.22, 1.1);
-  part(g, geo.box, mat('#4a3424'), 0.2, 0.22, 0.1, 0.5, 0.18, 0.18);
   const flame = part(g, geo.flame, mat('#f2902f', { emissive: '#f06a20', emissiveIntensity: 0.8 }), 0, 0.5, 0);
   flame.castShadow = false;
   g.userData.flame = flame;
