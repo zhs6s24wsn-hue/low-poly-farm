@@ -2981,3 +2981,14 @@ body[data-season="winter"] #minimap {
 #splash[data-season="spring"] .splash-stage::before {
   filter: saturate(1.05) hue-rotate(4deg);
 }
+
+
+/* Snow falls on the screen, not in the world: it keeps falling straight while */
+/* the map is turned, and it is only a few soft flakes, not a grid.            */
+body[data-weather="snow"] #weather {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 60%);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.7) 1.2px, transparent 1.7px);
+  background-size: 62px 80px;
+  animation: snow-fall 10s linear infinite;
+}

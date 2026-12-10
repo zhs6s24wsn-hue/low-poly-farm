@@ -1554,18 +1554,18 @@ export function createRain() {
   return rain;
 }
 
-// kind is 'rain', 'snow' or anything else: only falling weather is drawn.
+// kind is 'rain' or anything else. Snow is drawn on the screen itself, so that
+// turning the map never makes the snowflakes turn with it; only rain lives here.
 export function animateRain(cloud, t, kind) {
-  const on = kind === 'rain' || kind === 'snow';
+  const on = kind === 'rain';
   cloud.visible = on;
   if (!on) return;
   const u = cloud.material.uniforms;
-  const snow = kind === 'snow';
   u.uTime.value = t;
-  u.uSpeed.value = snow ? 3.2 : 14;
-  u.uSize.value = snow ? 3.6 : 2;
-  u.uColor.value.set(snow ? '#ffffff' : '#b8d6f2');
-  u.uOpacity.value = snow ? 0.9 : 0.55;
+  u.uSpeed.value = 14;
+  u.uSize.value = 2;
+  u.uColor.value.set('#b8d6f2');
+  u.uOpacity.value = 0.55;
 }
 
 // Infrastructure props: barrels, a cart, a gate, a small bridge.

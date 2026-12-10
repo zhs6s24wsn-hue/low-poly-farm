@@ -428,7 +428,9 @@ export function buildSiteProps(scene) {
 
   const paths = pathTiles.filter((t) => !t.removed);
   if (paths.length) {
-    const geoPath = new THREE.BoxGeometry(1.7, 0.1, 1.45);
+    // A trail is bare, light earth: a thin flat square that joins its neighbours
+    // in any rotation, with no planks or kerbs on it.
+    const geoPath = new THREE.BoxGeometry(1.8, 0.04, 1.8);
     const mesh = new THREE.InstancedMesh(geoPath, mat('#ffffff'), paths.length);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
@@ -436,33 +438,21 @@ export function buildSiteProps(scene) {
     // the records behind each instance, so a tap can find the tile it hit
     mesh.userData.records = paths;
     mesh.userData.siteKind = 'path';
-    const edgeGeo = new THREE.BoxGeometry(0.26, 0.12, 0.2);
-    const edges = new THREE.InstancedMesh(edgeGeo, mat('#cbb996'), paths.length * 2);
-    edges.castShadow = false;
-    edges.receiveShadow = true;
     const color = new THREE.Color();
     paths.forEach((t, i) => {
       // sit on the ground, not under it, so the trail stays visible at any zoom
-      const y = heightAt(t.x, t.z) + 0.09;
+      const y = heightAt(t.x, t.z) + 0.03;
       tmpQ.setFromAxisAngle(UP, t.rot);
       tmpM.compose(tmpP.set(t.x, y, t.z), tmpQ, tmpS.set(1, 1, 1));
       mesh.setMatrixAt(i, tmpM);
-      color.set(t.kind === 1 ? '#e8d7b1' : '#ddcaa3');
-      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.02);
+      color.set(t.kind === 1 ? '#e9dbb8' : '#e1cfa8');
+      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.025);
       mesh.setColorAt(i, color);
-      for (let k = 0; k < 2; k++) {
-        const side = k ? 1 : -1;
-        const ox = Math.sin(t.rot) * 0.78 * side;
-        const oz = Math.cos(t.rot) * 0.78 * side;
-        tmpM.compose(tmpP.set(t.x + ox, y + 0.03, t.z + oz), tmpQ, tmpS.set(1, 1, 1));
-        edges.setMatrixAt(i * 2 + k, tmpM);
-      }
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    edges.instanceMatrix.needsUpdate = true;
-    scene.add(mesh, edges);
-    sitePropsMesh.push(mesh, edges);
+    scene.add(mesh);
+    sitePropsMesh.push(mesh);
   }
 
   const fences = fenceSegs.filter((f) => !f.removed);
