@@ -3,7 +3,7 @@ import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
   SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
-  MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC,
+  MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC, resName,
 } from './config.js';
 import * as M from './models.js';
 import {
@@ -205,7 +205,7 @@ function canAfford(cost) {
   return Object.entries(cost).every(([k, v]) => state.res[k] >= v);
 }
 function costText(cost) {
-  return Object.entries(cost).map(([k, v]) => `${v} ${RES[k].name}`).join(', ');
+  return Object.entries(cost).map(([k, v]) => `${v} ${resName(k, v)}`).join(', ');
 }
 
 // A farm level never locks the game: a blueprint or an animal above the level
@@ -889,7 +889,7 @@ function fulfill(i) {
     sfx('error');
     triggerHaptic('light');
     const miss = Object.entries(order.items).find(([k, n]) => (state.res[k] || 0) < n);
-    const name = RES[miss[0]].name;
+    const name = resName(miss[0], miss[1]);
     ui.openInfo({
       title: 'Не хватает товаров',
       lines: [
@@ -1016,9 +1016,9 @@ function renderOrdersSheet() {
     const entries = Object.entries(o.items);
     return {
       icon: RES[entries[0][0]].icon,
-      text: entries.map(([k, v]) => `${v} ${RES[k].name}`).join(', '),
+      text: entries.map(([k, v]) => `${v} ${resName(k, v)}`).join(', '),
       // the progress is shown, and it turns red when something is missing
-      note: entries.map(([k, n]) => `${RES[k].name} ${state.res[k] || 0}/${n}`).join(', '),
+      note: entries.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', '),
       who: o.who,
       reward: o.reward,
       can: canFulfillOrder(o.items),
@@ -1028,8 +1028,8 @@ function renderOrdersSheet() {
     const e = Object.entries(state.ship.items);
     rows.unshift({
       icon: 'dock',
-      text: `Корабль: ${e.map(([k, v]) => `${v} ${RES[k].name}`).join(', ')}`,
-      note: e.map(([k, n]) => `${RES[k].name} ${state.res[k] || 0}/${n}`).join(', '),
+      text: `Корабль: ${e.map(([k, v]) => `${v} ${resName(k, v)}`).join(', ')}`,
+      note: e.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', '),
       who: 'Корабль',
       reward: state.ship.reward,
       can: canFulfillOrder(state.ship.items),
@@ -1552,6 +1552,7 @@ function renderMenuSheet() {
       settings: state.settings,
       season: state.season,
       version: VERSION,
+      guide: guideData(),
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
       ordersDone: state.stats.ordersDone,
@@ -1582,10 +1583,6 @@ function renderMenuSheet() {
         sfx('click');
         renderMenuSheet();
         save();
-      },
-      onGuide: () => {
-        openGuide();
-        sfx('click');
       },
       onQuality: (quality) => {
         state.settings.quality = quality;
@@ -2771,15 +2768,15 @@ function renderTasksSheet() {
   ui.renderTasks(dailyTasks(), claimDaily);
 }
 
-// Справочник открывается из меню, а не отдельной панелью над картой.
+// Справочник открывается вкладкой меню, а не отдельной панелью над картой.
 function openGuide() {
-  ui.showSheet('guide');
-  renderGuideSheet();
+  ui.setMenuTab('guide');
+  ui.showSheet('menu');
+  renderMenuSheet();
 }
 
-function renderGuideSheet() {
-  ui.renderGuide({
-    notes: ['«рано» — откроется с уровнем фермы'],
+function guideData() {
+  return {
     crops: Object.entries(CROPS).map(([id, c]) => ({
       icon: c.icon,
       name: c.name,
@@ -2795,10 +2792,10 @@ function renderGuideSheet() {
     craft: Object.entries(CRAFT).map(([id, r]) => ({
       icon: r.icon,
       name: r.name,
-      note: `${Object.entries(r.inputs).map(([k, n]) => `${n} ${RES[k].name}`).join(' + ')} → ${Object.entries(r.outputs).map(([k, n]) => `${n} ${RES[k].name}`).join(', ')}`,
+      note: `${Object.entries(r.inputs).map(([k, n]) => `${n} ${resName(k, n)}`).join(' + ')} → ${Object.entries(r.outputs).map(([k, n]) => `${n} ${resName(k, n)}`).join(', ')}`,
       open: (UNLOCK[id] || 1) <= state.level,
     })),
-  });
+  };
 }
 
 // The season can be chosen in the menu: it applies at once, no reload.

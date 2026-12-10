@@ -3267,3 +3267,112 @@ body.maint #tutor {
   font-weight: 700;
   color: #a08a70;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Вкладки меню и фермы, сетка сезонов и аккуратные строки карты      */
+
+.menu-tabs,
+.sheet-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+
+.menu-tabs .chip,
+.sheet-tabs .chip {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Сезон: сетка 2x2, слово «Зима» не обрезается */
+.season-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.season-chips .chip {
+  width: 100%;
+  padding: 9px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Пустые ячейки склада приглушены и сворачиваются */
+.store.empty {
+  opacity: 0.55;
+}
+
+/* Карта: название участка не сжимается ценой и кнопкой */
+#zone-list .row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 6px;
+}
+
+#zone-list .row .ico {
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+
+#zone-list .row .row-text {
+  min-width: 0;
+}
+
+#zone-list .row .row-text small {
+  white-space: normal;
+  overflow: visible;
+}
+
+#zone-list .row .row-right {
+  grid-column: 3;
+  grid-row: 1;
+  font-size: 12px;
+  text-align: right;
+}
+
+#zone-list .row .go {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+/* Верхний HUD: семь равных ячеек, ничего не налезает при открытых окнах */
+#hud {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+#hud .stat {
+  min-width: 0;
+}
+
+#hud .stat b {
+  font-size: 13px;
+}
+
+#w-chip {
+  left: auto;
+  right: 12px;
+  top: calc(var(--safe-top) + 72px);
+}
+
+@media (max-width: 380px) {
+  #hud .stat b {
+    font-size: 12px;
+  }
+
+  #hud .ico {
+    width: 16px;
+    height: 16px;
+  }
+}

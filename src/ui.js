@@ -12,6 +12,17 @@ const $ = (id) => {
 };
 let toastTimer = 0;
 let sheet = null;
+let menuTab = 'settings';
+let farmTab = 'stock';
+
+// Меню и Ферма открываются на нужной вкладке снаружи.
+export function setMenuTab(tab) {
+  menuTab = tab;
+}
+
+export function setFarmTab(tab) {
+  farmTab = tab;
+}
 let mapData = null;
 let mapFocus = null;
 let mapBound = false;
@@ -67,7 +78,6 @@ export function toast(msg) {
 
 const SHEETS = {
   build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu', tasks: 'tasks',
-  guide: 'guide',
 };
 
 // A closing panel slides away for a moment before it is hidden, so switching
@@ -347,15 +357,74 @@ export function renderFarm(data, h) {
     box.appendChild(el);
   };
 
-  const stats = document.createElement('div');
-  stats.className = 'stats-grid';
-  data.summary.forEach((s) => {
-    const el = document.createElement('div');
-    el.className = 'stats-cell';
-    el.innerHTML = `<span class="ico">${ICONS[s.icon] || ''}</span><b>${s.value}</b><small>${s.name}</small>`;
-    stats.appendChild(el);
+  // Две вкладки: склад и улучшения, чтобы контент не обрезался снизу.
+  const tabs = document.createElement('div');
+  tabs.className = 'chips sheet-tabs';
+  [['stock', 'Склад'], ['up', 'Улучшения']].forEach(([id, name]) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (farmTab === id ? ' on' : '');
+    b.textContent = name;
+    b.addEventListener('click', () => {
+      farmTab = id;
+      renderFarm(data, h);
+    });
+    tabs.appendChild(b);
   });
-  box.appendChild(stats);
+  box.appendChild(tabs);
+
+  if (farmTab === 'stock') {
+    const stats = document.createElement('div');
+    stats.className = 'stats-grid';
+    data.summary.forEach((s) => {
+      const el = document.createElement('div');
+      el.className = 'stats-cell';
+      el.innerHTML = `<span class="ico">${ICONS[s.icon] || ''}</span><b>${s.value}</b><small>${s.name}</small>`;
+      stats.appendChild(el);
+    });
+    box.appendChild(stats);
+
+    head(`Склад: занято ${data.used} из ${data.capacity}`);
+    const bar = document.createElement('div');
+    bar.className = 'cap-bar' + (data.used >= data.capacity ? ' full' : '');
+    bar.innerHTML = `<i style="width:${Math.min(100, (data.used / data.capacity) * 100)}%"></i>`;
+    box.appendChild(bar);
+
+    // what is in the barn comes first, empty slots are grouped below it
+    const grid = document.createElement('div');
+    grid.className = 'store';
+    for (const s of data.store.filter((x) => x.value > 0)) {
+      const el = document.createElement('div');
+      el.className = 'store-item';
+      el.innerHTML = `<span class="ico">${ICONS[s.icon] || ''}</span><b>${s.value}</b><small>${s.name}</small>`;
+      grid.appendChild(el);
+    }
+    box.appendChild(grid);
+
+    const empty = data.store.filter((x) => x.value <= 0);
+    if (empty.length) {
+      const emptyGrid = document.createElement('div');
+      emptyGrid.className = 'store empty';
+      for (const s of empty) {
+        const el = document.createElement('div');
+        el.className = 'store-item';
+        el.innerHTML = `<span class="ico">${ICONS[s.icon] || ''}</span><b>0</b><small>${s.name}</small>`;
+        emptyGrid.appendChild(el);
+      }
+      const more = document.createElement('button');
+      more.className = 'go ghost wide';
+      more.textContent = `Показать пустые: ${empty.length}`;
+      more.dataset.toggle = 'off';
+      emptyGrid.hidden = true;
+      more.addEventListener('click', () => {
+        emptyGrid.hidden = !emptyGrid.hidden;
+        more.textContent = emptyGrid.hidden ? `Показать пустые: ${empty.length}` : 'Скрыть пустые';
+      });
+      box.appendChild(more);
+      box.appendChild(emptyGrid);
+    }
+    if (scroll) scroll.scrollTop = top;
+    return;
+  }
 
   head('Животные');
   if (!data.animals.length) box.insertAdjacentHTML('beforeend', '<p class="muted">Построй курятник, загон или хлев, чтобы завести животных.</p>');
@@ -373,12 +442,6 @@ export function renderFarm(data, h) {
     box.appendChild(el);
   });
 
-  head(`Склад ${data.used}/${data.capacity}`);
-  const bar = document.createElement('div');
-  bar.className = 'cap-bar' + (data.used >= data.capacity ? ' full' : '');
-  bar.innerHTML = `<i style="width:${Math.min(100, (data.used / data.capacity) * 100)}%"></i>`;
-  box.appendChild(bar);
-
   head('Исследования');
   data.research.forEach((r) => {
     const el = document.createElement('div');
@@ -392,7 +455,7 @@ export function renderFarm(data, h) {
     box.appendChild(el);
   });
 
-  head(`Работники ${data.workers.length ? `${data.workers.length}` : ''}`);
+  head(`Работники: ${data.workers.length}`);
   if (!data.workers.length) {
     box.insertAdjacentHTML('beforeend', '<p class="muted">Построй домик жителя, чтобы нанять работника.</p>');
   }
@@ -401,17 +464,6 @@ export function renderFarm(data, h) {
     el.appendChild(goButton(w.action, () => h.worker(w.index), { disabled: w.disabled }));
     box.appendChild(el);
   });
-
-  head(`Хранилище: ${data.used}/${data.capacity}`);
-  const grid = document.createElement('div');
-  grid.className = 'store';
-  for (const s of data.store) {
-    const el = document.createElement('div');
-    el.className = 'store-item';
-    el.innerHTML = `<span class="ico">${ICONS[s.icon] || ''}</span><b>${s.value}</b><small>${s.name}</small>`;
-    grid.appendChild(el);
-  }
-  box.appendChild(grid);
   if (scroll) scroll.scrollTop = top;
 }
 
@@ -440,10 +492,92 @@ function profileCard(p) {
   return el;
 }
 
+// Справочник: культуры, животные и рецепты, строками без обрезки.
+function guideSection(box, data) {
+  const group = (title, list) => {
+    const h = document.createElement('div');
+    h.className = 'group-head';
+    h.textContent = title;
+    box.appendChild(h);
+    if (!list.length) {
+      box.insertAdjacentHTML('beforeend', '<p class="muted small">Пока нечего показать</p>');
+      return;
+    }
+    for (const r of list) {
+      const el = rowEl(r.icon, r.name, r.note, r.open ? '' : '<span class="guide-lock">рано</span>');
+      if (!r.open) el.classList.add('locked-row');
+      box.appendChild(el);
+    }
+  };
+  group('Культуры и сбор', data.crops);
+  group('Животные и продукция', data.animals);
+  group('Переработка и рецепты', data.craft);
+}
+
 export function renderMenu(data, h) {
   const box = $('menu-body');
   box.innerHTML = '';
   if (data.profile) box.appendChild(profileCard(data.profile));
+
+  // Три вкладки меню: настройки, прогресс и справочник.
+  const tabs = document.createElement('div');
+  tabs.className = 'chips menu-tabs';
+  [['settings', 'Настройки'], ['progress', 'Прогресс'], ['guide', 'Справочник']].forEach(([id, name]) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (menuTab === id ? ' on' : '');
+    b.textContent = name;
+    b.addEventListener('click', () => {
+      menuTab = id;
+      renderMenu(data, h);
+    });
+    tabs.appendChild(b);
+  });
+  box.appendChild(tabs);
+
+  if (menuTab === 'progress') {
+    // headings are built here, because the settings helpers below come later
+    const groupHead = (text) => {
+      const el = document.createElement('div');
+      el.className = 'group-head';
+      el.textContent = text;
+      box.appendChild(el);
+    };
+    const health = data.health || { ok: true, problems: [] };
+    groupHead('Состояние игры');
+    const checkRow = rowEl(health.ok ? 'mood' : 'lock',
+      'Игра и данные',
+      health.ok ? 'всё в порядке' : `${health.problems.length} проблем(ы)`,
+      '');
+    checkRow.appendChild(goButton('Проверить', h.onCheck));
+    box.appendChild(checkRow);
+    if (!health.ok) {
+      for (const p of health.problems) {
+        box.insertAdjacentHTML('beforeend', `<div class="kv"><span>${p}</span><b>!</b></div>`);
+      }
+    }
+    groupHead('Прогресс фермы');
+    [
+      ['Уровень фермы', data.level],
+      ['Заданий выполнено', data.questsDone],
+      ['Заказов сдано', data.ordersDone],
+      ['Построек', data.buildings],
+      ['Жителей', data.pop],
+      ['Счастье', `${Math.round(data.mood)}%`],
+    ].forEach(([k, v]) => box.insertAdjacentHTML('beforeend', `<div class="kv"><span>${k}</span><b>${v}</b></div>`));
+    groupHead('Жесты');
+    box.insertAdjacentHTML('beforeend', `<div class="help">
+      <div class="kv"><span>Один палец</span><b>двигать карту</b></div>
+      <div class="kv"><span>Два пальца</span><b>приблизить / отдалить</b></div>
+      <div class="kv"><span>Два пальца по кругу</span><b>повернуть камеру</b></div>
+      <div class="kv"><span>Короткий тап</span><b>собрать / открыть</b></div>
+    </div>`);
+    return;
+  }
+
+  if (menuTab === 'guide') {
+    guideSection(box, data.guide || { crops: [], animals: [], craft: [] });
+    return;
+  }
 
   const head = (text) => {
     const el = document.createElement('div');
@@ -501,9 +635,7 @@ export function renderMenu(data, h) {
   });
   box.appendChild(seasonRow);
 
-  // Справочник живёт здесь, в меню, а не отдельной панелью над картой.
-  box.appendChild(goButton('Справочник: товары и рецепты', h.onGuide, { wide: true }));
-
+  // Справочник живёт во вкладке меню, а не отдельной панелью над картой.
   head('Сохранение');
   box.appendChild(goButton('Сохранить игру', h.onSave, { wide: true }));
   box.appendChild(goButton('Сбросить прогресс', h.onReset, { wide: true, danger: true }));
@@ -511,39 +643,6 @@ export function renderMenu(data, h) {
   build.className = 'build-ver';
   build.textContent = `Сборка ${data.version || '—'}`;
   box.appendChild(build);
-
-  // The project's own check: the same data the CI workflow verifies on GitHub.
-  head('Проверка');
-  const health = data.health || { ok: true, problems: [] };
-  const checkRow = rowEl(health.ok ? 'mood' : 'lock',
-    'Игра и данные',
-    health.ok ? 'всё в порядке' : `${health.problems.length} проблем(ы)`,
-    '');
-  checkRow.appendChild(goButton('Проверить', h.onCheck));
-  box.appendChild(checkRow);
-  if (!health.ok) {
-    for (const p of health.problems) {
-      box.insertAdjacentHTML('beforeend', `<div class="kv"><span>${p}</span><b>!</b></div>`);
-    }
-  }
-
-  head('Жесты');
-  box.insertAdjacentHTML('beforeend', `<div class="help">
-    <div class="kv"><span>Один палец</span><b>двигать карту</b></div>
-    <div class="kv"><span>Два пальца</span><b>приблизить / отдалить</b></div>
-    <div class="kv"><span>Два пальца по кругу</span><b>повернуть камеру</b></div>
-    <div class="kv"><span>Короткий тап</span><b>собрать / открыть</b></div>
-  </div>`);
-
-  head('Прогресс');
-  [
-    ['Уровень фермы', data.level],
-    ['Заданий выполнено', data.questsDone],
-    ['Заказов сдано', data.ordersDone],
-    ['Построек', data.buildings],
-    ['Жителей', data.pop],
-    ['Счастье', `${Math.round(data.mood)}%`],
-  ].forEach(([k, v]) => box.insertAdjacentHTML('beforeend', `<div class="kv"><span>${k}</span><b>${v}</b></div>`));
 }
 
 export function bindTabs(map) {

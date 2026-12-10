@@ -422,3 +422,39 @@ export const VERSION = 'v0.2.0';
 
 // Offline time counts up to eight hours: a long absence cannot break balance.
 export const OFFLINE_MAX_SEC = 8 * 3600;
+
+
+// Склонения названий: [одна штука, две, пять]. Так в заказах пишется
+// «1 доска», «2 доски», «5 досок», «3 яйца», «5 пшеницы».
+export const RES_FORMS = {
+  wood: ['дерево', 'дерева', 'деревьев'],
+  stone: ['камень', 'камня', 'камней'],
+  planks: ['доска', 'доски', 'досок'],
+  cutStone: ['тёсаный камень', 'тёсаных камня', 'тёсаных камней'],
+  wheat: ['пшеница', 'пшеницы', 'пшеницы'],
+  carrot: ['морковь', 'моркови', 'моркови'],
+  pumpkin: ['тыква', 'тыквы', 'тыкв'],
+  egg: ['яйцо', 'яйца', 'яиц'],
+  milk: ['молоко', 'молока', 'молока'],
+  wool: ['шерсть', 'шерсти', 'шерсти'],
+  corn: ['кукуруза', 'кукурузы', 'кукуруз'],
+  honey: ['мёд', 'мёда', 'мёда'],
+  cheese: ['сыр', 'сыра', 'сыров'],
+  cloth: ['ткань', 'ткани', 'тканей'],
+  fish: ['рыба', 'рыбы', 'рыб'],
+  flour: ['мука', 'муки', 'муки'],
+  bread: ['хлеб', 'хлеба', 'хлебов'],
+  furniture: ['мебель', 'мебели', 'мебели'],
+  coins: ['монета', 'монеты', 'монет'],
+};
+
+// Название ресурса в нужной форме по числу.
+export function resName(key, n = 1) {
+  const f = RES_FORMS[key] || [RES[key] ? RES[key].name : key, RES[key] ? RES[key].name : key, RES[key] ? RES[key].name : key];
+  const ten = n % 100;
+  const one = n % 10;
+  if (ten >= 11 && ten <= 14) return f[2];
+  if (one === 1) return f[0];
+  if (one >= 2 && one <= 4) return f[1];
+  return f[2];
+}
