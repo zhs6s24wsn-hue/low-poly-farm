@@ -591,7 +591,8 @@ function buildPaths(scene) {
 
   const cells = pathCells();
   if (!cells.size) return;
-  const runs = pathRuns(cells, pathLinks(cells));
+  const adj = pathLinks(cells);
+  const runs = pathRuns(cells, adj);
 
   const base = new THREE.Color(SEASON_PATH[look()]);
   const color = new THREE.Color();
