@@ -2635,7 +2635,9 @@ ui.bindQuestClick(() => {
   sfx('click');
 });
 ui.setMinimapFocus((x, z) => {
-  goal.set(x, 0, z);
+  // a tap on the map must never throw the view out into the open sea
+  const lim = Math.max(14, 34 - zoom * 0.12);
+  goal.set(THREE.MathUtils.clamp(x, -lim, lim), 0, THREE.MathUtils.clamp(z, -lim, lim));
   target.copy(goal);
   renderMapSheet();
 });

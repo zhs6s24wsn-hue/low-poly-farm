@@ -3042,3 +3042,13 @@ body[data-weather="snow"] #weather {
   background: none;
   animation: none;
 }
+
+
+/* A panel never scrolls sideways: the map and its titles stay inside it */
+.sheet-body {
+  overflow-x: hidden;
+}
+
+#map .sheet-body {
+  overflow-x: hidden;
+}
