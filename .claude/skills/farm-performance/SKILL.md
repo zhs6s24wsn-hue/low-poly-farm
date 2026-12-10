@@ -9,10 +9,11 @@ description: Use when the game slows down on a phone, or before adding many obje
 
 ## Как устроено
 - Лес и камни — четыре `InstancedMesh` в `buildInstances()` (`src/world.js`): `pineTier`, `leafBlob`, `trunks`, `rocks`. Ёмкость выделяется заранее, `mesh.count` растёт через `pushInstance()`, матрицы с `DynamicDrawUsage`.
-- Луг в `buildMeadow()` — три инстансных слоя: 1300 травинок, 380 цветов, 180 камешков, по одному draw call на слой.
+- Луг в `buildMeadow()` — три инстансных слоя: 1300 травинок, 240 цветов, 120 камешков, по одному draw call на слой.
 - Собранное дерево не удаляется из сцены: `hideProp()` ставит матрицу в ноль, `showProp()` возвращает. `scene.remove` в игровом цикле — нет.
 - Волны и ветер считаются в шейдере (`onBeforeCompile` и общие униформы `wind`, `waterTime` из `windMat`), вершины из JS не двигаются.
-- Тени пересчитываются несколько раз в секунду: `shadowTimer` и `renderer.shadowMap.needsUpdate`.
+- Тени пересчитываются несколько раз в секунду: `shadowTimer` и `renderer.shadowMap.needsUpdate`; сама тень перерисовывается только когда двигалась камера или солнце (`shadowWatch`) — ни животные, ни жители тени не бросают. Любой `render()` (постройка, продажа, улучшение) помечает тень к обновлению.
+- Бейджи построек обновляются 20 раз в секунду (`badgeTimer`), а при открытой шторке не считаются вовсе: `updateBadges()` выходит по `infoEl.hidden`.
 - Разрешение ограничено: `applyQuality()` ставит pixelRatio по настройке (`high` — до 3, `auto` — до 2, `medium` — 1.25; ниже 2 картинка на телефоне читается как мыло), `watchFps()` сбрасывает до 1, если кадр дольше 32 мс на 120 кадрах подряд, и только потом снижает тень до 512 через `setShadowSize()`.
 - В кадре ничего не аллоцируется: временные `Matrix4`, `Quaternion`, `Vector3`, `Color` лежат в модуле (`tmpM`, `tmpQ`, `tmpP`, `tmpS`), погодные коэффициенты — в общих объектах.
 

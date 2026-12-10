@@ -78,6 +78,9 @@ let minuteTimer = -1;
 let hintShown = false;
 let glowNight = -1;
 let shadowTimer = 0;
+let badgeTimer = 0;
+// Where the camera and the sun stood when the shadow map was last drawn.
+const shadowWatch = { x: 1e9, z: 1e9, yaw: 0, pitch: 0, lift: -1 };
 
 // Camera and pointer state
 const target = new THREE.Vector3(-2, 0, 0);
@@ -910,6 +913,8 @@ function checkQuests() {
 // Rendering the HUD and sheets ----------------------------------------------
 
 function render() {
+  // Anything built, sold or upgraded changed the shadows with it.
+  renderer.shadowMap.needsUpdate = true;
   checkQuests();
   ui.renderStats({
     wood: state.res.wood,
@@ -2219,8 +2224,16 @@ function keepOutOfPlots(mesh) {
   }
 }
 
+// The info panel, looked up once: getElementById on every frame is wasted work.
+const infoEl = document.getElementById('info');
+
 function updateBadges() {
-  const hidden = Boolean(ui.currentSheet()) || !document.getElementById('info').hidden;
+  const hidden = Boolean(ui.currentSheet()) || !infoEl.hidden;
+  if (hidden) {
+    // nothing of the map is visible: no label has to be placed at all
+    for (const el of badges.values()) el.style.display = 'none';
+    return;
+  }
   for (const b of state.buildings) {
     const st = b.data.craft;
     let icon = null;
@@ -2819,7 +2832,13 @@ function frame() {
   updateVillagers(dt, gameTime);
   updateGhost();
   if (ui.currentSheet() === 'build' && buildCat !== 'yard') markerUnderCrosshair();
-  updateBadges();
+  // Progress labels are read by the eye, not by the frame budget: 20 times a
+  // second is smooth, and it is a fifth of the picks.
+  badgeTimer += dt;
+  if (badgeTimer > 0.05) {
+    badgeTimer = 0;
+    updateBadges();
+  }
   for (const an of announcers) {
     if (an.kind === 'fire') M.updateCampfire(an.mesh, gameTime, dt, 0.25 + night);
   }
@@ -2838,10 +2857,25 @@ function frame() {
   camPitch += (pitchGoal - camPitch) * Math.min(1, dt * 10);
   target.lerp(goal, Math.min(1, dt * 12));
   watchFps(dt);
+  // The shadows change only when the view or the sun moves. Nothing here casts a
+  // shadow by itself (animals, pets and villagers do not), so a still map can
+  // skip the whole shadow pass and keep the same picture.
   shadowTimer += dt;
   if (shadowTimer > 0.35) {
     shadowTimer = 0;
-    renderer.shadowMap.needsUpdate = true;
+    const lift = sunLift();
+    if (Math.abs(target.x - shadowWatch.x) > 0.08
+      || Math.abs(target.z - shadowWatch.z) > 0.08
+      || Math.abs(camYaw - shadowWatch.yaw) > 0.002
+      || Math.abs(camPitch - shadowWatch.pitch) > 0.002
+      || Math.abs(lift - shadowWatch.lift) > 0.002) {
+      shadowWatch.x = target.x;
+      shadowWatch.z = target.z;
+      shadowWatch.yaw = camYaw;
+      shadowWatch.pitch = camPitch;
+      shadowWatch.lift = lift;
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
   placeCamera();
   renderer.render(scene, camera);
