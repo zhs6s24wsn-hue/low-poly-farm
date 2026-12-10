@@ -388,16 +388,26 @@ function placeBuilding() {
   const cost = earlyCost(def.levels[0].cost, UNLOCK[buildKind]);
   if (!canAfford(cost)) return ui.toast(`Нужно ${costText(cost)}`);
 
-  // Trails and fences are laid, not built: they go straight into the site props.
+  // Trails and fences are laid, not built: they go straight into the ground.
   if (buildKind === 'path' || buildKind === 'fence') {
     const x = marker.position.x;
     const z = marker.position.z;
     spend(cost);
-    if (buildKind === 'path') addPathTile(x, z, buildRot);
-    else addFenceSegment(x, z, buildRot);
+    if (buildKind === 'path') {
+      addPathTile(x, z, buildRot);
+      // after the first tile the finger keeps drawing: no taps needed
+      pathLay = true;
+      lastLayCell = { x, z };
+      ui.showSheet(null);
+      stopBuildingRing();
+      ui.toast('Веди пальцем по земле, чтобы продолжить тропинку. Тап — закончить');
+    } else {
+      addFenceSegment(x, z, buildRot);
+    }
     buildSiteProps(scene);
-    repaintGround(); // the trail is painted into the ground, not a mesh
+    repaintGround();
     sfx('build');
+    triggerHaptic('light');
     floatText(new THREE.Vector3(x, 0.6, z), buildKind === 'path' ? '+ тропа' : '+ забор', '#fff3cf');
     save();
     return;
@@ -414,7 +424,7 @@ function placeBuilding() {
   if (buildKind === 'cottage') {
     for (let i = 0; i < 2; i++) spawnVillager();
     spawnPets();
-spawnGulls(); // a lived-in home brings a cat and a dog with it
+    spawnGulls(); // a lived-in home brings a cat and a dog with it
   }
   const p = new THREE.Vector3(b.x, 1, b.z);
   burst(p, 'dust', 12);
@@ -1704,10 +1714,50 @@ function setGridVisible(on) {
   buildGrid.visible = on;
 }
 
+// The finger keeps drawing a trail after the first tile was placed.
+let pathLay = false;
+let lastLayCell = null;
+
+// One cell of trail under the finger while it is dragged. The trail is painted
+// into the ground, so a new cell needs no mesh and no rebuild of the world.
+function layPathAt(clientX, clientY) {
+  const hit = pick(clientX, clientY, ['ground']);
+  if (!hit || !hit.point) return;
+  const x = Math.round(hit.point.x);
+  const z = Math.round(hit.point.z);
+  if (lastLayCell && lastLayCell.x === x && lastLayCell.z === z) return;
+  const rec = nearestSiteRecord(x, z);
+  if (rec && Math.hypot(rec.x - x, rec.z - z) < 0.6) return;
+  if (!canBuild(x, z, 0.9)) return;
+  const cost = BUILD.path.levels[0].cost;
+  if (!canAfford(cost)) {
+    pathLay = false;
+    sfx('error');
+    ui.toast('Кончилось дерево для тропинки');
+    return;
+  }
+  spend(cost);
+  addPathTile(x, z, buildRot);
+  lastLayCell = { x, z };
+  repaintGround();
+  burst(new THREE.Vector3(x, 0.3, z), 'dust', 3);
+  sfx('build');
+}
+
 // Leaves build mode completely: no ring, no ghost and no grid on the map.
 function stopBuilding() {
+  pathLay = false;
   pickedOption = false;
   hasMarker = false;
+  if (marker) marker.visible = false;
+  if (ghost) ghost.visible = false;
+  setGridVisible(false);
+}
+
+// Hides only the placement ring and the ghost, keeping the finger painting alive.
+function stopBuildingRing() {
+  hasMarker = false;
+  pickedOption = false;
   if (marker) marker.visible = false;
   if (ghost) ghost.visible = false;
   setGridVisible(false);
@@ -1909,6 +1959,11 @@ canvas.addEventListener('pointermove', (e) => {
   p.y = e.clientY;
   if (pointers.size === 1) {
     if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 10) moved = true;
+    // While a trail is being drawn, one finger lays it instead of panning.
+    if (moved && pathLay && !ui.currentSheet()) {
+      layPathAt(e.clientX, e.clientY);
+      return;
+    }
     // One finger always pans the map, in build mode too: the ghost stays
     // under the crosshair in the middle of the screen.
     if (moved) pan(dx, dy);
@@ -1943,6 +1998,8 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (pointers.size === 0) moved = false;
   if (wasTap) onTap(e.clientX, e.clientY);
+  // a drawn trail is saved once the finger is lifted, not on every cell
+  if (pathLay && pointers.size === 0) save();
 });
 canvas.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
 
@@ -2048,6 +2105,14 @@ function removeSiteAt(clientX, clientY) {
 
 function onTap(clientX, clientY) {
   if (MAINTENANCE_MODE) return; // the island is closed for works
+  // A plain tap ends the trail that was being drawn with a finger.
+  if (pathLay) {
+    pathLay = false;
+    lastLayCell = null;
+    ui.toast('Прокладка тропинки закончена');
+    save();
+    return;
+  }
   sfx('click');
   if (yardMode) {
     // "Участок" is a removal tool: the sheet is closed, everything is visible.
@@ -2250,12 +2315,10 @@ function updateGhost() {
   ghost.rotation.y = buildRot;
 }
 
-// Farmhands walking their round. Each has its own clothes and hat.
-// The route follows the trails, so nobody walks through a fence or a wall.
+// Farmhands walk the trails of the starting valley, so nobody crosses a fence.
 const VILLAGER_ROUTE = [
-  { x: -5.0, z: -0.2 }, { x: -1.4, z: 0.9 }, { x: 2.6, z: -1.6 },
-  { x: 6.0, z: -3.2 }, { x: 2.6, z: -1.6 }, { x: -1.4, z: 0.9 },
-  { x: -3.4, z: 1.8 }, { x: -1.4, z: 0.9 },
+  { x: -3, z: 0 }, { x: -1, z: 0 }, { x: 1, z: 0 }, { x: 3, z: 1 },
+  { x: 5, z: 3 }, { x: 2, z: 0 }, { x: -1, z: 2 }, { x: -1, z: 0 },
 ];
 
 function spawnVillager(routes = VILLAGER_ROUTE) {

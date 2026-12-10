@@ -253,7 +253,7 @@ function paintGround(relief = false) {
     colorAt(x, z, c);
     const v = 0.96 + 0.07 * hash(x * 1.7, z * 1.9);
     colors.setXYZ(i, c.r * v, c.g * v, c.b * v);
-    if (relief) pos.setY(i, heightAt(x, z) + (drifting ? 0.24 * snowCover(x, z) : 0));
+    if (relief) pos.setY(i, heightAt(x, z) + (drifting ? 0.24 * snowCover(x, z) : 0) + 0.015 * pathCover(x, z));
   }
   if (relief) {
     pos.needsUpdate = true;
@@ -262,9 +262,10 @@ function paintGround(relief = false) {
   colors.needsUpdate = true;
 }
 
-// A trail was laid or taken away: the ground itself has to be painted again.
+// A trail was laid or taken away: the ground itself is painted again, and the
+// trail rises a hair above it, so the two never flicker against each other.
 export function repaintGround() {
-  if (groundGeo) paintGround();
+  if (groundGeo) paintGround(true);
 }
 
 // Thousands of blades, clover, daisies and pebbles in one draw call each.
@@ -320,7 +321,7 @@ function buildGround(scene) {
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
   groundGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
   groundGeo.computeVertexNormals();
-  paintGround();
+  paintGround(true);
 
   const ground = new THREE.Mesh(
     groundGeo,
@@ -821,7 +822,17 @@ export function worldSnapshot() {
 }
 
 export function buildWorld(scene) {
-  // The island starts without a single trail: the player lays them where wanted.
+  // The island comes with a small network of trails: a main path from the porch
+  // to the shore, a fork to the vegetable beds and a branch to the build yard.
+  const trail = [
+    // main: house -> shore
+    [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 1], [4, 2], [5, 3],
+    // fork to the beds
+    [-1, 1], [-1, 2], [-2, 2], [-3, 2],
+    // short branch to the coop yard
+    [1, -1], [2, -1],
+  ];
+  for (const [x, z] of trail) addPathTile(x, z, 0);
   buildGround(scene);
   buildWater(scene);
 
