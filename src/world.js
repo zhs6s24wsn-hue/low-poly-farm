@@ -275,6 +275,8 @@ export function buildMeadow(scene) {
   const tuft = (x, z) => {
     if (Math.abs(x) > HALF - 3 || Math.abs(z) > HALF - 3) return;
     if (coastDist(x, z) < 3) return;
+    // the farmhouse stands on its own footing, with no blades inside it
+    if (Math.hypot(x + 5, z + 1) < 2.2) return;
     // a building already placed keeps its own ground bare
     for (const a of grassCleared) {
       if (Math.hypot(a.x - x, a.z - z) <= a.r) return;
@@ -291,16 +293,22 @@ export function buildMeadow(scene) {
 
   // The open meadow, thinner in the middle of the glade where the beds of the
   // farm go, so a field has its own space from the start.
-  for (let c = 0; c < 165; c++) {
+  for (let c = 0; c < 210; c++) {
     const x = rand(HALF - 5);
     const z = rand(HALF - 5);
     if (coastDist(x, z) < 5) continue;
     const inGlade = Math.hypot(x * 0.85, z) < 10;
     clump(x, z, 1.4 + Math.random() * 1.5, inGlade ? 2 + Math.floor(Math.random() * 3) : 6 + Math.floor(Math.random() * 7));
   }
+  // Around the farmhouse: the meadow comes right up to the porch.
+  for (let i = 0; i < 28; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 2.8 + Math.random() * 3.4;
+    clump(-5 + Math.cos(a) * r, -1 + Math.sin(a) * r, 1.0, 2 + Math.floor(Math.random() * 3));
+  }
   // The edge of the glade: a loose ring of grass, so the farm reads as a
   // clearing in the meadow and not as a bare square.
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 110; i++) {
     const a = Math.random() * Math.PI * 2;
     const r = 14 + Math.random() * 9;
     clump(Math.cos(a) * r * 1.05, Math.sin(a) * r * 0.85, 1.2, 4 + Math.floor(Math.random() * 5));
