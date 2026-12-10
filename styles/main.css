@@ -3362,8 +3362,11 @@ body.maint #tutor {
 
 #w-chip {
   left: auto;
-  right: 12px;
+  right: 56px;
+  max-width: calc(100vw - 100px);
   top: calc(var(--safe-top) + 72px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @media (max-width: 380px) {

@@ -38,6 +38,8 @@ const SEASON_CROWNS = {
   },
 };
 const SEASON_SAND = { spring: SAND, summer: SAND, autumn: '#dcc48b', winter: '#dbe3e1' };
+// Cleared trails: warm sandy earth, a little colder and greyer under the snow.
+const SEASON_PATH = { spring: '#cdb083', summer: '#d0b78c', autumn: '#c4a87c', winter: '#c9bda8' };
 // A multiplier on the water's own colours: warm in autumn, pale in winter.
 const SEASON_SEA = { spring: '#ffffff', summer: '#ffffff', autumn: '#ffe6c4', winter: '#d8edf6' };
 let season = 'summer';
@@ -169,20 +171,6 @@ function look() {
   return snowy ? 'winter' : season;
 }
 
-// How much cleared trail covers a point. A tile covers its whole square and the
-// edge is smoothed, so a run of tiles reads as one band, never as loose blobs.
-function pathCover(x, z) {
-  let best = 0;
-  for (const p of sitePaths) {
-    if (p.removed) continue;
-    // a tile is fully bare up to its own edge, and only its rim fades
-    const d = Math.max(Math.abs(p.x - x), Math.abs(p.z - z));
-    const k = d <= 1 ? 1 : Math.max(0, (1.3 - d) / 0.3);
-    if (k > best) best = k;
-  }
-  return best;
-}
-
 // Smooth value noise: the snow lies in irregular regions, never in a checkerboard.
 function noise2(x, z) {
   const xi = Math.floor(x);
@@ -224,11 +212,6 @@ function colorAt(cx, cz, c) {
   const w = 0.18 * Math.sin(cx * 0.21 + cz * 0.17);
   if (w > 0) c.lerp(mixC.set(g[3]), w);
   else c.offsetHSL(0, 0, w * 0.35);
-  // a cleared trail: the grass is gone and brown earth shows, flat and even
-  const cover = pathCover(cx, cz);
-  if (cover > 0.01) {
-    c.lerp(mixA.set(s === 'winter' ? '#c3a97e' : '#c2a273'), cover * cover);
-  }
   // In winter the snow lies in regions of its own depth: thick white in one
   // meadow, a light dusting in the next, and the grass shows where it is thin.
   if (s === 'winter') {
@@ -253,7 +236,7 @@ function paintGround(relief = false) {
     colorAt(x, z, c);
     const v = 0.96 + 0.07 * hash(x * 1.7, z * 1.9);
     colors.setXYZ(i, c.r * v, c.g * v, c.b * v);
-    if (relief) pos.setY(i, heightAt(x, z) + (drifting ? 0.24 * snowCover(x, z) : 0) + 0.015 * pathCover(x, z));
+    if (relief) pos.setY(i, heightAt(x, z) + (drifting ? 0.24 * snowCover(x, z) : 0));
   }
   if (relief) {
     pos.needsUpdate = true;
@@ -508,6 +491,89 @@ export function applyRemovedSiteIds(ids) {
   for (const id of ids || []) removeSiteRecord(id);
 }
 
+let pathTileMesh = null; // one octagon of cleared earth per trail cell
+let pathLinkMesh = null; // the bar that joins two neighbouring cells
+let pathScene = null;
+
+// The trails are built from real tiles: an octagon in every cell, plus a link
+// between the cells that touch. A link turns its ends to face its neighbours, so
+// straight runs, corners and forks all join into one road of packed warm earth
+// instead of a painted blur. Two instanced meshes, whatever the layout.
+function buildPaths(scene) {
+  pathScene = scene;
+  for (const m of [pathTileMesh, pathLinkMesh]) {
+    if (!m) continue;
+    scene.remove(m);
+    // the geometry is made for the trails alone; the material is shared
+    m.geometry.dispose();
+  }
+  pathTileMesh = null;
+  pathLinkMesh = null;
+
+  const tiles = sitePaths.filter((t) => !t.removed);
+  if (!tiles.length) return;
+
+  const base = new THREE.Color(SEASON_PATH[look()]);
+  const color = new THREE.Color();
+  const yAt = (x, z) => heightAt(x, z) + 0.05;
+
+  pathTileMesh = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(0.72, 8).rotateX(-Math.PI / 2), mat('#ffffff'), tiles.length,
+  );
+  pathTileMesh.userData.type = 'ground';
+  pathTileMesh.userData.records = tiles;
+  tiles.forEach((t, i) => {
+    tmpQ.setFromAxisAngle(UP, t.rot);
+    tmpM.compose(tmpP.set(t.x, yAt(t.x, t.z), t.z), tmpQ, tmpS.set(1, 1, 1));
+    pathTileMesh.setMatrixAt(i, tmpM);
+    // a little grit in every cell, so the road is never one flat colour
+    color.copy(base).offsetHSL(0, 0, (hash(t.x * 3.1, t.z * 5.7) - 0.5) * 0.06);
+    pathTileMesh.setColorAt(i, color);
+  });
+  pathTileMesh.instanceMatrix.needsUpdate = true;
+  if (pathTileMesh.instanceColor) pathTileMesh.instanceColor.needsUpdate = true;
+  scene.add(pathTileMesh);
+
+  // the cells by grid position, so a neighbour is one lookup away
+  const cell = new Map();
+  for (const t of tiles) cell.set(`${Math.round(t.x)}:${Math.round(t.z)}`, t);
+  const links = [];
+  const near = (x, z) => cell.get(`${x}:${z}`) || null;
+  for (const t of tiles) {
+    const x = Math.round(t.x);
+    const z = Math.round(t.z);
+    // each straight pair counts once: only east and south are looked at
+    for (const [dx, dz] of [[1, 0], [0, 1]]) {
+      const n = near(x + dx, z + dz);
+      if (n) links.push({ a: t, b: n });
+    }
+    // a cell that only meets another corner to corner still joins on to it
+    for (const [dx, dz] of [[1, 1], [1, -1]]) {
+      if (near(x + dx, z + dz) && !near(x + dx, z) && !near(x, z + dz)) {
+        links.push({ a: t, b: near(x + dx, z + dz) });
+      }
+    }
+  }
+
+  if (!links.length) return;
+  pathLinkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.05, 1), mat('#ffffff'), links.length);
+  pathLinkMesh.userData.type = 'ground';
+  links.forEach((l, i) => {
+    const cx = (l.a.x + l.b.x) / 2;
+    const cz = (l.a.z + l.b.z) / 2;
+    const len = Math.hypot(l.b.x - l.a.x, l.b.z - l.a.z);
+    tmpQ.setFromAxisAngle(UP, Math.atan2(l.b.x - l.a.x, l.b.z - l.a.z));
+    // a shade over the tiles' height, so the straight bar lies on top of them
+    tmpM.compose(tmpP.set(cx, yAt(cx, cz) + 0.008, cz), tmpQ, tmpS.set(1, 1, len + 0.7));
+    pathLinkMesh.setMatrixAt(i, tmpM);
+    color.copy(base).offsetHSL(0, 0, (hash(cx * 2.3, cz * 4.1) - 0.5) * 0.05);
+    pathLinkMesh.setColorAt(i, color);
+  });
+  pathLinkMesh.instanceMatrix.needsUpdate = true;
+  if (pathLinkMesh.instanceColor) pathLinkMesh.instanceColor.needsUpdate = true;
+  scene.add(pathLinkMesh);
+}
+
 export function buildSiteProps(scene) {
   // drop the previous meshes, if any, so a rebuild never doubles them
   for (const m of sitePropsMesh) {
@@ -516,8 +582,7 @@ export function buildSiteProps(scene) {
   }
   sitePropsMesh = [];
 
-  // Trails are painted into the ground itself, so only the fences are meshes here.
-
+  buildPaths(scene);
 
   const fences = fenceSegs.filter((f) => !f.removed);
   if (fences.length) {
@@ -775,6 +840,8 @@ export function setSnow(on) {
 function paintSeason() {
   const s = look();
   if (groundGeo) paintGround(true);
+  // the trails wear the season too, so they are laid again in its colour
+  if (pathScene) buildPaths(pathScene);
   const crowns = SEASON_CROWNS[s];
   for (const t of treeData) {
     const list = t.kind === 'pine' ? crowns.pine : crowns.leaf;

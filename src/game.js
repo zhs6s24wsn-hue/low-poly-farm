@@ -8,7 +8,7 @@ import {
 import * as M from './models.js';
 import {
   buildWorld, animateWorld, openZone, canBuild, addBlocker, removeBlocker, worldSnapshot, coastDist, ZONES,
-  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, repaintGround, buildMeadow,
+  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, buildMeadow,
   applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear,
 } from './world.js';
 import * as ui from './ui.js';
@@ -405,7 +405,6 @@ function placeBuilding() {
       addFenceSegment(x, z, buildRot);
     }
     buildSiteProps(scene);
-    repaintGround();
     sfx('build');
     triggerHaptic('light');
     floatText(new THREE.Vector3(x, 0.6, z), buildKind === 'path' ? '+ тропа' : '+ забор', '#fff3cf');
@@ -1718,8 +1717,8 @@ function setGridVisible(on) {
 let pathLay = false;
 let lastLayCell = null;
 
-// One cell of trail under the finger while it is dragged. The trail is painted
-// into the ground, so a new cell needs no mesh and no rebuild of the world.
+// One cell of trail under the finger while it is dragged. The trail tiles are
+// laid again as one pair of instanced meshes, so a new cell joins the road.
 function layPathAt(clientX, clientY) {
   const hit = pick(clientX, clientY, ['ground']);
   if (!hit || !hit.point) return;
@@ -1739,7 +1738,7 @@ function layPathAt(clientX, clientY) {
   spend(cost);
   addPathTile(x, z, buildRot);
   lastLayCell = { x, z };
-  repaintGround();
+  buildSiteProps(scene);
   burst(new THREE.Vector3(x, 0.3, z), 'dust', 3);
   sfx('build');
 }
@@ -2080,8 +2079,7 @@ function removeSiteAt(clientX, clientY) {
     if (rec) {
       const isFence = rec.kind === undefined;
       removeSiteRecord(rec.id);
-      buildSiteProps(scene);
-      repaintGround(); // the cleared earth goes back to grass
+      buildSiteProps(scene); // the trail tiles are laid out again
       floatText(new THREE.Vector3(rec.x, 0.6, rec.z), isFence ? '− забор' : '− тропа', '#ffe7c4');
       sfx('mine');
       save();
