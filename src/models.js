@@ -75,6 +75,67 @@ export function grainTexture(repeat = 24) {
   return grain;
 }
 
+// The meadow's own skin: soft clumps of deeper green, clover, a few dry blades
+// and warm soil flecks, drawn once on a canvas and tiled over the ground. It is
+// near white, so the season's colours still come from the ground's own vertices.
+let lawn = null;
+export function lawnTexture(repeat = 30) {
+  if (!lawn) {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    let seed = 23;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    ctx.fillStyle = '#f7f9ef';
+    ctx.fillRect(0, 0, size, size);
+    // clumps of a deeper, cooler green under the sunlit blades
+    for (let i = 0; i < 900; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const r = 1.5 + rnd() * 7;
+      ctx.fillStyle = `rgba(96, 124, 76, ${0.03 + rnd() * 0.05})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * (0.6 + rnd() * 0.5), rnd() * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // warm dry blades and clover, the flecks that keep the lawn from one tone
+    for (let i = 0; i < 2400; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const len = 1.4 + rnd() * 3.6;
+      ctx.strokeStyle = rnd() < 0.24
+        ? `rgba(196, 176, 118, ${0.05 + rnd() * 0.09})`
+        : `rgba(255, 255, 244, ${0.06 + rnd() * 0.12})`;
+      ctx.lineWidth = 0.6 + rnd() * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rnd() - 0.5) * 1.4, y - len);
+      ctx.stroke();
+    }
+    // small bare patches: the soil shows where the grass is thin
+    for (let i = 0; i < 120; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const r = 2 + rnd() * 5;
+      ctx.fillStyle = `rgba(186, 158, 108, ${0.04 + rnd() * 0.06})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    lawn = new THREE.CanvasTexture(canvas);
+    lawn.wrapS = THREE.RepeatWrapping;
+    lawn.wrapT = THREE.RepeatWrapping;
+    lawn.colorSpace = THREE.SRGBColorSpace;
+  }
+  lawn.repeat.set(repeat, repeat);
+  return lawn;
+}
+
 export function part(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x, y, z);
@@ -884,17 +945,6 @@ export function createDock(level = 1) {
   return g;
 }
 
-// A worn path piece, one tile of a trail across the island.
-export function createPathPiece(kind = 0) {
-  const g = new THREE.Group();
-  const colors = kind === 1 ? ['#c9a46b', '#b9975f'] : ['#b99b6b', '#a8895c'];
-  part(g, geo.box, mat(colors[0]), 0, 0.04, 0, 1.5, 0.08, 1.2);
-  for (let i = 0; i < 3; i++) {
-    prop(g, geo.stone, mat(colors[1]), (Math.random() - 0.5) * 0.9, 0.07, (Math.random() - 0.5) * 0.8, 0.5, 0.18, 0.5);
-  }
-  return g;
-}
-
 export function createFenceRail(len = 1.5) {
   const g = new THREE.Group();
   part(g, geo.box, mat('#8b6239'), 0, 0.35, 0, 0.14, 0.7, 0.14);
@@ -1284,6 +1334,86 @@ export function windMat(color) {
       transformed.x += sway;
       transformed.z += sway * 0.5;`
     );
+  };
+  return m;
+}
+
+
+// The meadow ---------------------------------------------------------------
+
+// How tall one tuft of grass stands, in world units.
+const GRASS_H = 0.62;
+
+// The two ends of the grass: dark and saturated at the roots, warm and light at
+// the tips, so a clump melts into the ground instead of reading as spikes. A
+// season sets both colours; the tufts themselves are never rebuilt.
+export const grassTint = {
+  root: new THREE.Color('#3f6a26'),
+  tip: new THREE.Color('#a8cf5f'),
+};
+
+// One tuft: three crossed tapered blades, six triangles for a whole clump. The
+// geometry is shared by every tuft of the meadow, so the grass is one draw call.
+export function grassTuftGeometry() {
+  const pos = [];
+  const blade = (angle, lean, h, w) => {
+    const cx = Math.cos(angle);
+    const cz = Math.sin(angle);
+    // the roots sit on a line across the blade, the tip leans with the wind
+    const tx = cx * lean;
+    const tz = cz * lean;
+    const w0 = w;
+    const w1 = w * 0.3;
+    const ax = -cz * w0;
+    const az = cx * w0;
+    const bx = cz * w0;
+    const bz = -cx * w0;
+    const cx1 = tx - cz * w1;
+    const cz1 = tz + cx * w1;
+    const cx2 = tx + cz * w1;
+    const cz2 = tz - cx * w1;
+    pos.push(ax, 0, az, bx, 0, bz, cx1, h, cz1);
+    pos.push(cx1, h, cz1, bx, 0, bz, cx2, h, cz2);
+  };
+  blade(0, 0.06, GRASS_H, 0.08);
+  blade(Math.PI / 3, -0.05, GRASS_H * 0.86, 0.072);
+  blade(-Math.PI / 3, 0.045, GRASS_H * 0.94, 0.066);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// Grass moves on the GPU: the roots stay planted and only the tips bend, in the
+// same wind as the crowns, and the colour runs from the roots to the tips.
+export function grassMat() {
+  const m = new THREE.MeshStandardMaterial({
+    color: '#ffffff', flatShading: true, roughness: 1, side: THREE.DoubleSide,
+  });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = wind;
+    shader.uniforms.uRoot = { value: grassTint.root };
+    shader.uniforms.uTip = { value: grassTint.tip };
+    shader.vertexShader = 'uniform float uTime;\nvarying float vGrass;\n'
+      + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float up = clamp(position.y / ${GRASS_H.toFixed(2)}, 0.0, 1.0);
+        float gust = sin(uTime * 1.6 + position.x * 4.0 + position.z * 2.0) * 0.05;
+        #ifdef USE_INSTANCING
+          gust += sin(uTime * 0.8 + instanceMatrix[3][0] * 0.5 + instanceMatrix[3][2] * 0.4) * 0.08;
+        #endif
+        // the tip bends twice as far as the middle: the root never leaves the soil
+        transformed.x += gust * up * up;
+        transformed.z += gust * 0.55 * up * up;
+        vGrass = up;`
+      );
+    shader.fragmentShader = 'uniform vec3 uRoot;\nuniform vec3 uTip;\nvarying float vGrass;\n'
+      + shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        diffuseColor.rgb *= mix(uRoot, uTip, vGrass * vGrass * (3.0 - 2.0 * vGrass));`
+      );
   };
   return m;
 }

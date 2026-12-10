@@ -221,7 +221,6 @@ export const BUILD = {
       { cost: { cutStone: 20, coins: 100 }, mood: 16 },
     ],
   },
-  path: { cat: 'decor', name: 'Тропинка', icon: 'trail', r: 0.7, max: 300, levels: [{ cost: { wood: 1 } }] },
   fence: { cat: 'decor', name: 'Забор', icon: 'fence', r: 0.8, max: 200, levels: [{ cost: { wood: 2 } }] },
   campfire: { cat: 'decor', name: 'Костёр', icon: 'campfire', r: 0.9, max: 3, levels: [{ cost: { wood: 12, stone: 4 } }] },
   lantern: {

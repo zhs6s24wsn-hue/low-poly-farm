@@ -8,7 +8,7 @@ import {
 import * as M from './models.js';
 import {
   buildWorld, animateWorld, openZone, canBuild, addBlocker, removeBlocker, worldSnapshot, coastDist, ZONES,
-  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, buildMeadow,
+  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addFenceSegment, buildSiteProps, buildMeadow, clearGrassAt,
   applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear,
 } from './world.js';
 import * as ui from './ui.js';
@@ -124,13 +124,17 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1;
+// A touch above one: the leaf texture is near white, so the meadow keeps its
+// bright sunny green instead of turning a shade flat.
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 // The background reads as open sea, never as a beige page strip.
 scene.background = new THREE.Color('#8fd0e3');
-// No fog: the sea plane is huge and must stay water-coloured to the horizon.
+// No fog by default: the sea plane is huge and must stay water to the horizon.
+// The weather turns this one object on and off, so the frame allocates nothing.
+const sceneFog = new THREE.Fog('#8fd0e3', 30, 120);
 scene.fog = null;
 
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 12000);
@@ -336,7 +340,6 @@ function meshFor(id, level) {
     case 'cottage': return M.createCottage(level);
     case 'plaza': return M.createPlaza(level);
     case 'lantern': return M.createLantern(level);
-    case 'trail': return M.createPathPiece(0);
     case 'fence': return M.createFenceRail(1.5);
     case 'campfire': return M.createCampfire();
     case 'flowerpot': return M.createFlowerPot(level);
@@ -363,6 +366,8 @@ function addBuilding(id, x, z, saved) {
   M.aoDisc(mesh, def.r * 1.1);
   scene.add(mesh);
   addBlocker(x, z, def.r * 0.95, mesh);
+  // the meadow gives the ground up under a building, without a rebuild
+  clearGrassAt(x, z, def.r);
   const b = { id, def, level, mesh, x, z, data: mesh.userData };
   if (def.craft) {
     b.data.craft = saved && saved.craft
@@ -388,26 +393,16 @@ function placeBuilding() {
   const cost = earlyCost(def.levels[0].cost, UNLOCK[buildKind]);
   if (!canAfford(cost)) return ui.toast(`Нужно ${costText(cost)}`);
 
-  // Trails and fences are laid, not built: they go straight into the ground.
-  if (buildKind === 'path' || buildKind === 'fence') {
+  // A fence is laid, not built: it goes straight into the ground.
+  if (buildKind === 'fence') {
     const x = marker.position.x;
     const z = marker.position.z;
     spend(cost);
-    if (buildKind === 'path') {
-      addPathTile(x, z, buildRot);
-      // after the first tile the finger keeps drawing: no taps needed
-      pathLay = true;
-      lastLayCell = { x, z };
-      ui.showSheet(null);
-      stopBuildingRing();
-      ui.toast('Веди пальцем по земле, чтобы продолжить тропинку. Тап — закончить');
-    } else {
-      addFenceSegment(x, z, buildRot);
-    }
+    addFenceSegment(x, z, buildRot);
     buildSiteProps(scene);
     sfx('build');
     triggerHaptic('light');
-    floatText(new THREE.Vector3(x, 0.6, z), buildKind === 'path' ? '+ тропа' : '+ забор', '#fff3cf');
+    floatText(new THREE.Vector3(x, 0.6, z), '+ забор', '#fff3cf');
     save();
     return;
   }
@@ -1078,7 +1073,7 @@ function renderMapSheet() {
 }
 
 function renderBuildSheet() {
-  // "Участок" is a tool, not a blueprint: it removes trails and fences.
+  // "Участок" is a tool, not a blueprint: it takes fences away.
   if (buildCat === 'yard') {
     ui.renderBuild(CATS, buildCat, [], null, {
       onCat: (cat) => {
@@ -1092,7 +1087,7 @@ function renderBuildSheet() {
       name: 'Убрать',
       rotatable: false,
       canPlace: false,
-      hint: 'Нажми на тропинку или забор, чтобы убрать его',
+      hint: 'Нажми на забор, чтобы убрать его',
     });
     setGridVisible(false);
     if (ghost) ghost.visible = false;
@@ -1133,7 +1128,7 @@ function renderBuildSheet() {
         setGridVisible(false);
         if (ghost) ghost.visible = false;
         if (marker) marker.visible = false;
-        ui.toast('Тапни по постройке, тропинке или забору, чтобы убрать');
+        ui.toast('Тапни по постройке или забору, чтобы убрать');
         return;
       }
       yardMode = false;
@@ -1713,50 +1708,10 @@ function setGridVisible(on) {
   buildGrid.visible = on;
 }
 
-// The finger keeps drawing a trail after the first tile was placed.
-let pathLay = false;
-let lastLayCell = null;
-
-// One cell of trail under the finger while it is dragged. The trail tiles are
-// laid again as one pair of instanced meshes, so a new cell joins the road.
-function layPathAt(clientX, clientY) {
-  const hit = pick(clientX, clientY, ['ground']);
-  if (!hit || !hit.point) return;
-  const x = Math.round(hit.point.x);
-  const z = Math.round(hit.point.z);
-  if (lastLayCell && lastLayCell.x === x && lastLayCell.z === z) return;
-  const rec = nearestSiteRecord(x, z);
-  if (rec && Math.hypot(rec.x - x, rec.z - z) < 0.6) return;
-  if (!canBuild(x, z, 0.9)) return;
-  const cost = BUILD.path.levels[0].cost;
-  if (!canAfford(cost)) {
-    pathLay = false;
-    sfx('error');
-    ui.toast('Кончилось дерево для тропинки');
-    return;
-  }
-  spend(cost);
-  addPathTile(x, z, buildRot);
-  lastLayCell = { x, z };
-  buildSiteProps(scene);
-  burst(new THREE.Vector3(x, 0.3, z), 'dust', 3);
-  sfx('build');
-}
-
 // Leaves build mode completely: no ring, no ghost and no grid on the map.
 function stopBuilding() {
-  pathLay = false;
   pickedOption = false;
   hasMarker = false;
-  if (marker) marker.visible = false;
-  if (ghost) ghost.visible = false;
-  setGridVisible(false);
-}
-
-// Hides only the placement ring and the ghost, keeping the finger painting alive.
-function stopBuildingRing() {
-  hasMarker = false;
-  pickedOption = false;
   if (marker) marker.visible = false;
   if (ghost) ghost.visible = false;
   setGridVisible(false);
@@ -1958,11 +1913,6 @@ canvas.addEventListener('pointermove', (e) => {
   p.y = e.clientY;
   if (pointers.size === 1) {
     if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 10) moved = true;
-    // While a trail is being drawn, one finger lays it instead of panning.
-    if (moved && pathLay && !ui.currentSheet()) {
-      layPathAt(e.clientX, e.clientY);
-      return;
-    }
     // One finger always pans the map, in build mode too: the ghost stays
     // under the crosshair in the middle of the screen.
     if (moved) pan(dx, dy);
@@ -1997,8 +1947,6 @@ canvas.addEventListener('pointerup', (e) => {
   }
   if (pointers.size === 0) moved = false;
   if (wasTap) onTap(e.clientX, e.clientY);
-  // a drawn trail is saved once the finger is lifted, not on every cell
-  if (pathLay && pointers.size === 0) save();
 });
 canvas.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
 
@@ -2019,7 +1967,6 @@ function markerUnderCrosshair() {
   if (!marker) return;
   ray.setFromCamera(centerNdc, camera);
   if (!ray.ray.intersectPlane(groundPlane, groundHit)) return;
-  // Whole tiles, so a trail laid tile by tile joins without a half-tile step.
   const x = Math.round(groundHit.x);
   const z = Math.round(groundHit.z);
   if (hasMarker && x === marker.position.x && z === marker.position.z) return;
@@ -2074,13 +2021,12 @@ function removeSiteAt(clientX, clientY) {
     }
     const p = hit.point;
     if (!p) continue;
-    // A trail tile or fence segment close to the tap.
+    // A fence segment close to the tap.
     const rec = nearestSiteRecord(p.x, p.z);
     if (rec) {
-      const isFence = rec.kind === undefined;
       removeSiteRecord(rec.id);
-      buildSiteProps(scene); // the trail tiles are laid out again
-      floatText(new THREE.Vector3(rec.x, 0.6, rec.z), isFence ? '− забор' : '− тропа', '#ffe7c4');
+      buildSiteProps(scene); // the fence is drawn again without the segment
+      floatText(new THREE.Vector3(rec.x, 0.6, rec.z), '− забор', '#ffe7c4');
       sfx('mine');
       save();
       return;
@@ -2095,22 +2041,11 @@ function removeSiteAt(clientX, clientY) {
       return;
     }
   }
-  ui.toast('Нажми на постройку, тропинку, забор, дерево или камень');
+  ui.toast('Нажми на постройку, забор, дерево или камень');
 }
-
-// The nearest trail or fence record, for a tap that lands next to the mesh edge.
-
 
 function onTap(clientX, clientY) {
   if (MAINTENANCE_MODE) return; // the island is closed for works
-  // A plain tap ends the trail that was being drawn with a finger.
-  if (pathLay) {
-    pathLay = false;
-    lastLayCell = null;
-    ui.toast('Прокладка тропинки закончена');
-    save();
-    return;
-  }
   sfx('click');
   if (yardMode) {
     // "Участок" is a removal tool: the sheet is closed, everything is visible.
@@ -3282,14 +3217,16 @@ function setShadowSize(size) {
   renderer.shadowMap.needsUpdate = true;
 }
 
-// Graphics quality: pixel ratio, shadow map size and shadow cost.
+// Graphics quality: pixel ratio and the cost of the shadow pass.
 function applyQuality() {
   const q = state.settings.quality;
   // Auto: sharp but phone-friendly. Medium: lighter for weak phones. High: opt-in.
-  // Auto keeps the phone's own sharpness up to 2x: a lower cap reads as soap.
-  const cap = q === 'high' ? 3 : q === 'medium' ? 1.25 : 2;
+  // Never above 2x the phone's own ratio: more pixels only cost the frame rate.
+  const cap = q === 'medium' ? 1.25 : 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
-  setShadowSize(q === 'high' ? 2048 : 1024);
+  // One 1024 map covers the whole island: enough for soft rural shadows, and
+  // cheap enough that the shadow pass never dominates a phone's frame.
+  setShadowSize(1024);
   renderer.shadowMap.needsUpdate = true;
   resize();
 }
@@ -3341,10 +3278,10 @@ function updateSky(dt) {
   if (fireLight) fireLight.intensity = 1.8 * night * night;
   // Fog closes in on a misty day, so the far shore melts away.
   if (w.fog > 0.01) {
-    if (!scene.fog) scene.fog = new THREE.Fog(sky.getHex(), 30, 120);
-    scene.fog.color.copy(sky);
-    scene.fog.near = 120 - w.fog * 90;
-    scene.fog.far = 320 - w.fog * 170;
+    scene.fog = sceneFog;
+    sceneFog.color.copy(sky);
+    sceneFog.near = 120 - w.fog * 90;
+    sceneFog.far = 320 - w.fog * 170;
   } else if (scene.fog) {
     scene.fog = null;
   }

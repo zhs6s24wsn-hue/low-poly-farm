@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
-  mat, wind, windMat, grainTexture, createTree, createPalm, createStone, createBoulder, createPebbles,
-  createReeds, createBush, createFlowers, createGrassTuft, createMushroom, createZoneSign,
+  mat, wind, windMat, lawnTexture, grassTuftGeometry, grassMat, grassTint,
+  createTree, createPalm, createStone, createBoulder, createBush, createMushroom, createReeds,
+  createZoneSign,
 } from './models.js';
 
 export const HALF = 62;
-const PATH = [[-6, -13], [-6, -4], [-2, 2], [4, 6], [14, 8]];
 const GRASS = ['#8fb74a', '#7fab3e', '#9cc553', '#6f9e3c', '#86b04a', '#93bd4e'];
 const LOCKED = ['#5d7f3c', '#567535', '#64863f'];
 const GREENS = ['#8db342', '#7aa83a', '#a7c84f', '#5e8e3a', '#6f9d3c'];
@@ -38,8 +38,23 @@ const SEASON_CROWNS = {
   },
 };
 const SEASON_SAND = { spring: SAND, summer: SAND, autumn: '#dcc48b', winter: '#dbe3e1' };
-// Cleared trails: warm sandy earth, a little colder and greyer under the snow.
-const SEASON_PATH = { spring: '#cdb083', summer: '#d0b78c', autumn: '#c4a87c', winter: '#c9bda8' };
+// The meadow's two ends: deep and cool at the roots, warm and light at the tips.
+// Winter keeps the green under a dusting of snow instead of losing it.
+const SEASON_GRASS_TINT = {
+  spring: ['#3f6a26', '#a8cf5f'],
+  summer: ['#4a6b21', '#bacd58'],
+  autumn: ['#5f5c22', '#c6b25e'],
+  winter: ['#7b8a6c', '#dbe4e3'],
+};
+// How much of the meadow a season shows: flowers close in autumn, and winter
+// leaves only the blades that are still standing in the snow.
+const SEASON_MEADOW = {
+  spring: { flowers: 1, pebbles: 1 },
+  summer: { flowers: 0.7, pebbles: 1 },
+  autumn: { flowers: 0, pebbles: 1 },
+  winter: { flowers: 0, pebbles: 1 },
+};
+const SEASON_GRASS_COUNT = { spring: 1, summer: 1, autumn: 0.85, winter: 0.6 };
 // A multiplier on the water's own colours: warm in autumn, pale in winter.
 const SEASON_SEA = { spring: '#ffffff', summer: '#ffffff', autumn: '#ffe6c4', winter: '#d8edf6' };
 let season = 'summer';
@@ -72,8 +87,9 @@ let groundGeo = null;
 const waterTime = { value: 0 };
 const treeData = []; // forest records, drawn as instanced meshes
 const stoneData = [];
+const bushData = [];
 const instanceMeshes = [];
-const meadowLayers = []; // the meadow is hidden under the snow
+const meadowLayers = []; // flowers and pebbles, thinner in the cold
 let rockLayer = null; // the stone instances, whitened by snow
 const zoneDiscs = []; // filled coves, painted with the rest of the ground
 const UP = new THREE.Vector3(0, 1, 0);
@@ -87,19 +103,6 @@ export function removeBlocker(obj) {
   for (let i = blockers.length - 1; i >= 0; i--) {
     if (blockers[i].obj === obj) blockers.splice(i, 1);
   }
-}
-
-export function distToLine(x, z, pts) {
-  let best = Infinity;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, az] = pts[i];
-    const [bx, bz] = pts[i + 1];
-    const dx = bx - ax;
-    const dz = bz - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
-  }
-  return best;
 }
 
 // The island is a wobbly circle: coastRadius gives its edge at each angle.
@@ -123,10 +126,9 @@ export function spaceFree(x, z, r, except = null) {
   return blockers.every((b) => b.obj.userData.gone || b.obj === except || Math.hypot(b.x - x, b.z - z) >= b.r + r);
 }
 
-// Where an animal may stand: on dry land, clear of the sea edge and the trails.
+// Where an animal may stand: on dry land, clear of the sea edge.
 export function animalSpotOk(x, z) {
-  if (coastDist(x, z) < 2.2) return false;
-  return !nearPath(x, z);
+  return coastDist(x, z) >= 2.2;
 }
 
 // A building needs open land: not in the sea, not on the beach, clear space.
@@ -212,6 +214,10 @@ function colorAt(cx, cz, c) {
   const w = 0.18 * Math.sin(cx * 0.21 + cz * 0.17);
   if (w > 0) c.lerp(mixC.set(g[3]), w);
   else c.offsetHSL(0, 0, w * 0.35);
+  // Sunlit and shaded stretches a few metres across: the eye reads a meadow as
+  // one place, not as a flat plate of green.
+  const patch = noise2(cx * 0.06 + 3.1, cz * 0.06 + 8.7);
+  c.offsetHSL((patch - 0.5) * 0.012, 0.04 * (0.5 - patch), (patch - 0.5) * 0.1);
   // In winter the snow lies in regions of its own depth: thick white in one
   // meadow, a light dusting in the next, and the grass shows where it is thin.
   if (s === 'winter') {
@@ -245,39 +251,111 @@ function paintGround(relief = false) {
   colors.needsUpdate = true;
 }
 
-// A trail was laid or taken away: the ground itself is painted again, and the
-// trail rises a hair above it, so the two never flicker against each other.
+// Paints the ground again, on the island's own heights.
 export function repaintGround() {
   if (groundGeo) paintGround(true);
 }
 
-// Thousands of blades, clover, daisies and pebbles in one draw call each.
+// The meadow's grass: every tuft of the island in one draw call, and the few
+// flowers and pebbles that go with it in one more each.
+let grassMesh = null;
+let grassPlaced = 0;
+const grassSpots = [];
+
 export function buildMeadow(scene) {
-  const layers = [
-    { geometry: new THREE.ConeGeometry(0.06, 0.42, 4), n: 1300, colors: ['#6f9e3c', '#7fab3e', '#8fb74a', '#a7c84f'], y: 0.18, scale: [0.9, 1.7], base: '#ffffff' },
-    { geometry: new THREE.IcosahedronGeometry(0.07, 0), n: 420, colors: ['#ffd34d', '#f76d9c', '#fff0c0', '#f79a4a'], y: 0.26, scale: [0.8, 1.2] },
-    { geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 120, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.8, 1.2] },
-  ];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
   const scl = new THREE.Vector3();
   const col = new THREE.Color();
 
-  for (const layer of layers) {
-    const mesh = new THREE.InstancedMesh(layer.geometry, windMat(layer.base || '#ffffff'), layer.n);
+  // Grass grows in stands, not in a grid: one patch of ground takes a whole
+  // clump, so the meadow has thick places and thin ones.
+  const spots = [];
+  const tuft = (x, z) => {
+    if (Math.abs(x) > HALF - 3 || Math.abs(z) > HALF - 3) return;
+    if (coastDist(x, z) < 3) return;
+    // a building already placed keeps its own ground bare
+    for (const a of grassCleared) {
+      if (Math.hypot(a.x - x, a.z - z) <= a.r) return;
+    }
+    spots.push([x, z]);
+  };
+  const clump = (x, z, r, n) => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r;
+      tuft(x + Math.cos(a) * d, z + Math.sin(a) * d);
+    }
+  };
+
+  // The open meadow, thinner in the middle of the glade where the beds of the
+  // farm go, so a field has its own space from the start.
+  for (let c = 0; c < 165; c++) {
+    const x = rand(HALF - 5);
+    const z = rand(HALF - 5);
+    if (coastDist(x, z) < 5) continue;
+    const inGlade = Math.hypot(x * 0.85, z) < 10;
+    clump(x, z, 1.4 + Math.random() * 1.5, inGlade ? 2 + Math.floor(Math.random() * 3) : 6 + Math.floor(Math.random() * 7));
+  }
+  // The edge of the glade: a loose ring of grass, so the farm reads as a
+  // clearing in the meadow and not as a bare square.
+  for (let i = 0; i < 90; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 14 + Math.random() * 9;
+    clump(Math.cos(a) * r * 1.05, Math.sin(a) * r * 0.85, 1.2, 4 + Math.floor(Math.random() * 5));
+  }
+  // At the foot of the forest and of every stone: grass stands where the ground
+  // is shaded, so the props are in the meadow instead of on it.
+  for (let i = 0; i < treeData.length; i += 3) {
+    const t = treeData[i];
+    if (t.gone) continue;
+    clump(t.x, t.z, 1.1, 2 + Math.floor(Math.random() * 3));
+  }
+  for (const s of stoneData) {
+    clump(s.x, s.z, 1.0, 1 + Math.floor(Math.random() * 3));
+  }
+
+  grassMesh = new THREE.InstancedMesh(grassTuftGeometry(), grassMat(), Math.max(1, spots.length));
+  grassMesh.castShadow = false;
+  grassMesh.receiveShadow = false;
+  // The grass is not a tap target: no userData.type, so a tap passes to the
+  // ground under it and the meadow never swallows a tap on a building.
+  grassSpots.length = 0;
+  for (let i = 0; i < spots.length; i++) {
+    const [x, z] = spots[i];
+    pos.set(x, heightAt(x, z) - 0.02, z);
+    q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
+    const s = 0.7 + Math.random() * 0.6;
+    scl.set(s, s * (0.85 + Math.random() * 0.45), s);
+    m.compose(pos, q, scl);
+    grassMesh.setMatrixAt(i, m);
+    // every tuft takes a shade of its own, so a stand is never one flat green
+    col.setScalar(0.88 + Math.random() * 0.16);
+    col.offsetHSL(0, 0, (Math.random() - 0.5) * 0.04);
+    grassMesh.setColorAt(i, col);
+    grassSpots.push({ x, z, alive: true });
+  }
+  grassMesh.count = spots.length;
+  grassPlaced = spots.length;
+  grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  scene.add(grassMesh);
+
+  // Flowers and pebbles between the grass, one small instanced layer each.
+  const small = [
+    { kind: 'flowers', geometry: new THREE.IcosahedronGeometry(0.075, 0), n: 320, colors: ['#ffd34d', '#f76d9c', '#fff0c0', '#f79a4a', '#c9b4f0'], y: 0.3, scale: [0.8, 1.2] },
+    { kind: 'pebbles', geometry: new THREE.DodecahedronGeometry(0.07, 0), n: 120, colors: ['#bfb8a8', '#a9a294'], y: 0.05, scale: [0.8, 1.2] },
+  ];
+  for (const layer of small) {
+    const mesh = new THREE.InstancedMesh(layer.geometry, windMat('#ffffff'), layer.n);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     let placed = 0;
-    for (let i = 0; i < layer.n * 6 && placed < layer.n; i++) {
-      const x = rand(HALF - 3);
-      const z = rand(HALF - 3);
-      const dc = coastDist(x, z);
-      if (dc < 3) continue;
-      // keep the trails clear, but let grass and flowers grow on the meadow
-      if (distToLine(x, z, PATH) < 1.0) continue;
-      // nothing grows on a trail: it is bare, light earth
-      if (nearPath(x, z)) continue;
+    for (let i = 0; i < layer.n * 5 && placed < layer.n; i++) {
+      const x = rand(HALF - 4);
+      const z = rand(HALF - 4);
+      if (coastDist(x, z) < 4) continue;
       pos.set(x, layer.y + heightAt(x, z), z);
       q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
       const s = layer.scale[0] + Math.random() * (layer.scale[1] - layer.scale[0]);
@@ -292,13 +370,47 @@ export function buildMeadow(scene) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     scene.add(mesh);
-    meadowLayers.push({ mesh, placed });
+    meadowLayers.push({ mesh, placed, kind: layer.kind });
   }
+
+  paintMeadow();
+}
+
+// The meadow wears the season: the roots and the tips of the grass take its two
+// colours, and the flowers close in the cold. Nothing is rebuilt for it.
+function paintMeadow() {
+  const s = look();
+  const tint = SEASON_GRASS_TINT[s];
+  grassTint.root.set(tint[0]);
+  grassTint.tip.set(tint[1]);
+  if (grassMesh) grassMesh.count = Math.round(grassPlaced * SEASON_GRASS_COUNT[s]);
+  const have = SEASON_MEADOW[s];
+  for (const layer of meadowLayers) layer.mesh.count = Math.round(layer.placed * (have[layer.kind] ?? 1));
+}
+
+// A building takes the grass under it away without rebuilding the meadow: the
+// tufts are still in the buffer, they are only set to nothing. A building placed
+// before the meadow was laid is remembered, so no tuft grows under it at all.
+const grassCleared = [];
+export function clearGrassAt(x, z, r) {
+  grassCleared.push({ x, z, r: r + 0.5 });
+  if (!grassMesh) return;
+  const reach = r + 0.5;
+  let changed = false;
+  for (let i = 0; i < grassSpots.length; i++) {
+    const s = grassSpots[i];
+    if (!s.alive || Math.hypot(s.x - x, s.z - z) > reach) continue;
+    s.alive = false;
+    grassMesh.setMatrixAt(i, hiddenMatrix);
+    changed = true;
+  }
+  if (changed) grassMesh.instanceMatrix.needsUpdate = true;
 }
 
 function buildGround(scene) {
   const size = HALF * 2;
-  // fine enough vertices that a cleared trail paints as an even brown strip
+  // fine enough vertices that the meadow, the snow and the shade of a building
+  // are painted smoothly, without a visible grid on the ground
   groundGeo = new THREE.PlaneGeometry(size, size, 160, 160).rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
@@ -310,10 +422,12 @@ function buildGround(scene) {
     groundGeo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      // the lawn: clumps of deeper green, dry blades and bare soil, tiled over
+      // the whole island, and the same canvas gives it a little relief
+      map: lawnTexture(30),
+      bumpMap: lawnTexture(30),
+      bumpScale: 0.07,
       roughness: 0.95,
-      // a canvas grain gives the meadow a little relief without any texture file
-      bumpMap: grainTexture(30),
-      bumpScale: 0.045,
     })
   );
   ground.receiveShadow = true;
@@ -400,28 +514,10 @@ function place(scene, obj, x, z, r, type, zone) {
   if (obj.userData.crown || obj.userData.phase) swayers.push(obj);
 }
 
-// Paths and fences are records with an id, so the player can remove or move
-// them. They are drawn as two instanced meshes, rebuilt when the list changes.
-const pathTiles = [];
+// Fences are records with an id, so the player can take a segment away. They are
+// drawn as two instanced meshes, rebuilt when the list changes.
 const fenceSegs = [];
-const sitePaths = [];
 let sitePropsMesh = [];
-
-export function addPathTile(x, z, rot, kind = 0, id = null) {
-  const rec = { id: id || `p${pathTiles.length}`, x, z, rot, kind, removed: false };
-  pathTiles.push(rec);
-  sitePaths.push(rec);
-  return rec;
-}
-
-// True when (x, z) sits on one of the farm trails.
-function nearPath(x, z) {
-  for (const p of sitePaths) {
-    if (p.removed) continue;
-    if (Math.abs(p.x - x) < 1.0 && Math.abs(p.z - z) < 1.0) return true;
-  }
-  return false;
-}
 
 export function addFenceSegment(x, z, rot, id = null) {
   const rec = { id: id || `f${fenceSegs.length}`, x, z, rot, removed: false };
@@ -429,16 +525,16 @@ export function addFenceSegment(x, z, rot, id = null) {
   return rec;
 }
 
-// Removes a trail tile or fence segment by id, returning whether it existed.
+// Removes a fence segment by id, returning whether it existed.
 export function removeSiteRecord(id) {
-  const rec = pathTiles.find((t) => t.id === id) || fenceSegs.find((f) => f.id === id);
+  const rec = fenceSegs.find((f) => f.id === id);
   if (!rec || rec.removed) return false;
   rec.removed = true;
   return true;
 }
 
-// The record of a tapped trail tile or fence part, or null. Rails carry two
-// entries per segment in their records, so the same lookup covers them.
+// The record of a tapped fence part, or null. Rails carry two entries per
+// segment in their records, so the same lookup covers them.
 export function siteRecordAt(hit) {
   const mesh = hit.obj;
   if (!mesh || !mesh.userData.records || hit.instanceId === undefined) return null;
@@ -446,18 +542,16 @@ export function siteRecordAt(hit) {
   return rec && !rec.removed ? rec : null;
 }
 
-// The nearest trail or fence record, for a tap that lands near a mesh edge.
+// The nearest fence record, for a tap that lands near a mesh edge.
 export function nearestSiteRecord(x, z) {
   let best = null;
   let bestD = 1.4;
-  for (const list of [pathTiles, fenceSegs]) {
-    for (const rec of list) {
-      if (rec.removed) continue;
-      const d = Math.hypot(rec.x - x, rec.z - z);
-      if (d < bestD) {
-        bestD = d;
-        best = rec;
-      }
+  for (const rec of fenceSegs) {
+    if (rec.removed) continue;
+    const d = Math.hypot(rec.x - x, rec.z - z);
+    if (d < bestD) {
+      bestD = d;
+      best = rec;
     }
   }
   return best;
@@ -483,223 +577,12 @@ export function removePropNear(x, z, radius = 2.4) {
 
 // The ids of everything the player has taken away, for saving.
 export function removedSiteIds() {
-  return [...pathTiles, ...fenceSegs].filter((r) => r.removed).map((r) => r.id);
+  return fenceSegs.filter((r) => r.removed).map((r) => r.id);
 }
 
 // Applies a saved list of removed ids before the props are drawn.
 export function applyRemovedSiteIds(ids) {
   for (const id of ids || []) removeSiteRecord(id);
-}
-
-let pathMesh = null; // one ribbon of packed earth for every trail on the island
-let pathScene = null;
-// Half the width of the trail. The same the whole way, so the road reads as one
-// strip and never as a string of loose parts.
-const PATH_HALF = 0.78;
-
-// The cells the trails run through, snapped to the grid and free of doubles.
-function pathCells() {
-  const cells = new Map();
-  for (const t of sitePaths) {
-    if (t.removed) continue;
-    const x = Math.round(t.x);
-    const z = Math.round(t.z);
-    cells.set(`${x}:${z}`, { x, z });
-  }
-  return cells;
-}
-
-// Which cells touch which. Straight neighbours always join; two cells that only
-// meet at a corner join too, unless a cell between them already carries the road.
-function pathLinks(cells) {
-  const has = (x, z) => cells.has(`${x}:${z}`);
-  const adj = new Map();
-  for (const [key, c] of cells) {
-    const list = [];
-    for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
-      if (has(c.x + dx, c.z + dz)) list.push(`${c.x + dx}:${c.z + dz}`);
-    }
-    for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const ox = c.x + dx;
-      const oz = c.z + dz;
-      if (has(ox, oz) && !has(ox, c.z) && !has(c.x, oz)) list.push(`${ox}:${oz}`);
-    }
-    adj.set(key, list);
-  }
-  return adj;
-}
-
-// The road as a few runs of cells, each in the order a walk takes them: every
-// end and every fork starts a run, and a ring that is left walks round itself.
-function pathRuns(cells, adj) {
-  const used = new Set();
-  const edge = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const walk = (from, to) => {
-    const keys = [from, to];
-    used.add(edge(from, to));
-    let prev = from;
-    let cur = to;
-    while (adj.get(cur).length === 2) {
-      const next = adj.get(cur).find((n) => n !== prev && !used.has(edge(cur, n)));
-      if (!next) break;
-      used.add(edge(cur, next));
-      keys.push(next);
-      prev = cur;
-      cur = next;
-    }
-    return keys;
-  };
-  const runs = [];
-  const starts = [];
-  const rings = [];
-  for (const [key] of cells) {
-    if (adj.get(key).length === 2) rings.push(key);
-    else starts.push(key);
-  }
-  for (const key of starts) {
-    if (!adj.get(key).length) {
-      // a cell laid on its own is still the player's trail: a small pad
-      runs.push({ keys: [key], closed: false });
-      continue;
-    }
-    for (const to of adj.get(key)) {
-      if (!used.has(edge(key, to))) runs.push({ keys: walk(key, to), closed: false });
-    }
-  }
-  for (const key of rings) {
-    for (const to of adj.get(key)) {
-      if (used.has(edge(key, to))) continue;
-      const keys = walk(key, to);
-      // a ring comes back to its first cell: it is closed once, not twice
-      if (keys.length > 1 && keys[keys.length - 1] === key) keys.pop();
-      runs.push({ keys, closed: true });
-    }
-  }
-  return runs;
-}
-
-// The trails are one ribbon, not a row of tiles: the cells are walked in order,
-// and a strip of even width is drawn through them with the ground's own height,
-// so straight runs, corners and forks are one continuous road of warm earth.
-function buildPaths(scene) {
-  pathScene = scene;
-  if (pathMesh) {
-    scene.remove(pathMesh);
-    pathMesh.geometry.dispose();
-  }
-  pathMesh = null;
-
-  const cells = pathCells();
-  if (!cells.size) return;
-  const adj = pathLinks(cells);
-  const runs = pathRuns(cells, adj);
-
-  const base = new THREE.Color(SEASON_PATH[look()]);
-  const color = new THREE.Color();
-  const positions = [];
-  const colors = [];
-  const index = [];
-
-  // Three vertices across the trail: the trodden middle and its two edges, so
-  // the rim can be a shade darker without any texture over the geometry.
-  const emit = (stations) => {
-    if (stations.length < 2) return;
-    const start = positions.length / 3;
-    for (const st of stations) {
-      for (const [side, lift] of [[1, 0.012], [0, 0], [-1, -0.014]]) {
-        const px = st.x + st.nx * st.w * side;
-        const pz = st.z + st.nz * st.w * side;
-        positions.push(px, heightAt(px, pz) + 0.07, pz);
-        color.copy(base).offsetHSL(0, 0, lift + (hash(px * 3.7, pz * 3.1) - 0.5) * 0.05);
-        colors.push(color.r, color.g, color.b);
-      }
-    }
-    for (let i = 0; i < stations.length - 1; i++) {
-      const a = start + i * 3;
-      const b = a + 3;
-      index.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
-    }
-  };
-
-  // The stations of one run: every cell gives a point and the direction across
-  // the road there. A run that really ends is rounded off; one that ends at a
-  // fork stops square, so the road it meets covers the join.
-  const stationsOf = (run, adj) => {
-    const pts = run.keys.map((k) => cells.get(k));
-    const n = pts.length;
-    if (n === 1) {
-      const p = pts[0];
-      return [
-        { x: p.x - PATH_HALF * 0.9, z: p.z, nx: 0, nz: 1, w: PATH_HALF * 0.45 },
-        { x: p.x - PATH_HALF * 0.45, z: p.z, nx: 0, nz: 1, w: PATH_HALF },
-        { x: p.x + PATH_HALF * 0.45, z: p.z, nx: 0, nz: 1, w: PATH_HALF },
-        { x: p.x + PATH_HALF * 0.9, z: p.z, nx: 0, nz: 1, w: PATH_HALF * 0.45 },
-      ];
-    }
-    const list = [];
-    for (let i = 0; i < n; i++) {
-      const p = pts[i];
-      const a = i > 0 ? pts[i - 1] : run.closed ? pts[n - 1] : null;
-      const b = i < n - 1 ? pts[i + 1] : run.closed ? pts[0] : null;
-      let dx = 0;
-      let dz = 0;
-      if (b) { dx += b.x - p.x; dz += b.z - p.z; }
-      if (a) { dx += p.x - a.x; dz += p.z - a.z; }
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len;
-      const nz = dx / len;
-      // at a corner the mitre holds both edges the same distance apart, so the
-      // road keeps its width through the turn instead of pinching
-      let m = 1;
-      if (a && b) {
-        const back = Math.hypot(p.x - a.x, p.z - a.z) || 1;
-        const bn = -(p.z - a.z) / back;
-        const bz = (p.x - a.x) / back;
-        m = Math.min(1.6, 1 / Math.max(0.6, Math.abs(bn * nx + bz * nz)));
-      }
-      list.push({ x: p.x, z: p.z, nx, nz, w: PATH_HALF * m });
-    }
-    // a ring meets itself again, so there is no end to round off
-    if (run.closed) {
-      list.push({ ...list[0] });
-      return list;
-    }
-    const dir = (end, inner) => {
-      let dx = end.x - inner.x;
-      let dz = end.z - inner.z;
-      const len = Math.hypot(dx, dz) || 1;
-      return [dx / len, dz / len];
-    };
-    const tip = (end, inner) => {
-      const [dx, dz] = dir(end, inner);
-      return [
-        { x: end.x + dx * PATH_HALF * 0.95, z: end.z + dz * PATH_HALF * 0.95, nx: end.nx, nz: end.nz, w: PATH_HALF * 0.4 },
-        { x: end.x + dx * PATH_HALF * 0.5, z: end.z + dz * PATH_HALF * 0.5, nx: end.nx, nz: end.nz, w: PATH_HALF * 0.85 },
-      ];
-    };
-    // at a fork the road reaches through the join, under the arm it meets
-    const join = (end, inner) => {
-      const [dx, dz] = dir(end, inner);
-      return { x: end.x + dx * PATH_HALF * 0.72, z: end.z + dz * PATH_HALF * 0.72, nx: end.nx, nz: end.nz, w: PATH_HALF };
-    };
-    const open = (key) => adj.get(key).length <= 1;
-    const head = open(run.keys[0]) ? tip(list[0], list[1]) : [join(list[0], list[1])];
-    const tail = open(run.keys[n - 1]) ? tip(list[n - 1], list[n - 2]).reverse() : [join(list[n - 1], list[n - 2])];
-    return [...head, ...list, ...tail];
-  };
-
-  for (const run of runs) emit(stationsOf(run, adj));
-  if (!index.length) return;
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geometry.setIndex(index);
-  geometry.computeVertexNormals();
-  pathMesh = new THREE.Mesh(geometry, mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide }));
-  pathMesh.userData.type = 'ground';
-  pathMesh.receiveShadow = true;
-  scene.add(pathMesh);
 }
 
 export function buildSiteProps(scene) {
@@ -709,8 +592,6 @@ export function buildSiteProps(scene) {
     m.dispose();
   }
   sitePropsMesh = [];
-
-  buildPaths(scene);
 
   const fences = fenceSegs.filter((f) => !f.removed);
   if (fences.length) {
@@ -752,11 +633,8 @@ const KINDS = {
   palm: { r: 0.6, type: 'tree', coast: 6, make: () => createPalm(0.8 + Math.random() * 0.4) },
   stone: { r: 0.5, type: 'stone', make: createStone },
   boulder: { r: 1.0, type: 'stone', make: createBoulder },
-  bush: { r: 0.5, make: () => createBush(pick(GREENS), 0.9 + Math.random() * 0.5) },
-  flowers: { r: 0, make: createFlowers },
-  tuft: { r: 0, make: createGrassTuft },
+  bush: { r: 0.5, type: 'bush', make: () => createBush(pick(GREENS), 0.9 + Math.random() * 0.5) },
   mushroom: { r: 0, make: createMushroom },
-  pebbles: { r: 0, make: createPebbles },
   reeds: { r: 0, shore: true, make: createReeds },
 };
 
@@ -792,6 +670,19 @@ function scatter(scene, kind, count, { zone = null, tries = 10 } = {}) {
       worldObjects.push(rec);
       zoneProps.push(rec);
       (kind === 'tree' ? treeData : stoneData).push(rec);
+      placed++;
+      continue;
+    }
+    if (kind === 'bush') {
+      // a bush is scenery only: no tap, no gathering, but it still takes room
+      const rec = {
+        type: 'bush', kind: 'bush', x, z, zone: zi, r: k.r, s: 0.9 + Math.random() * 0.5,
+        rot: Math.random() * Math.PI * 2, color: pick(GREENS), gone: false, parts: [],
+      };
+      rec.userData = rec;
+      addBlocker(x, z, rec.r, rec);
+      zoneProps.push(rec);
+      bushData.push(rec);
       placed++;
       continue;
     }
@@ -856,7 +747,7 @@ function layer(scene, geometry, color, records, castShadow, capacity) {
   return mesh;
 }
 
-// The whole forest and every stone in a handful of draw calls.
+// The whole forest, every stone and every bush in a handful of draw calls.
 function buildInstances(scene) {
   const trunkGeo = new THREE.CylinderGeometry(0.1, 0.14, 1, 5);
   const coneGeo = new THREE.ConeGeometry(1, 1, 6);
@@ -867,6 +758,9 @@ function buildInstances(scene) {
   const leafBlob = layer(scene, blobGeo, '#ffffff', treeData, false, treeData.length * 2);
   const trunks = layer(scene, trunkGeo, '#7a5232', treeData, false, treeData.length);
   const rocks = layer(scene, stoneGeo, '#9b9690', stoneData, false, stoneData.length);
+  const bushes = layer(scene, blobGeo, '#ffffff', bushData, false, bushData.length * 2);
+  // A bush is only scenery: a tap goes past it, to the ground underneath.
+  bushes.userData.type = '';
 
   // The two crown layers answer to a season; trunks and rocks keep their colour.
   pineTier.userData.crown = true;
@@ -895,12 +789,19 @@ function buildInstances(scene) {
   for (const s of stoneData) {
     pushInstance(rocks, s, s.x, 0.3 * s.s, s.z, s.s, s.s * 0.8, s.s, s.rot, null);
   }
+  for (const b of bushData) {
+    const s = b.s;
+    pushInstance(bushes, b, b.x, 0.34 * s, b.z, 0.58 * s, 0.46 * s, 0.58 * s, b.rot, color.set(b.color));
+    // a lighter tuft on the sunny side, so a bush is not one flat green ball
+    pushInstance(bushes, b, b.x + 0.28 * s, 0.3 * s, b.z + 0.16 * s, 0.4 * s, 0.34 * s, 0.4 * s, b.rot,
+      liftColor.set(b.color).offsetHSL(0, 0, 0.08));
+  }
 
-  // Baked contact shadows under the forest and the stones: one instanced layer
-  // of soft dark discs, so every prop sits on the meadow instead of floating.
+  // Baked contact shadows under the forest, the stones and the bushes: one
+  // instanced layer of soft dark discs, so every prop sits on the meadow.
   const discGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
   const discMat = mat('#2a1e10', { transparent: true, opacity: 0.2, depthWrite: false });
-  const contact = new THREE.InstancedMesh(discGeo, discMat, treeData.length + stoneData.length);
+  const contact = new THREE.InstancedMesh(discGeo, discMat, treeData.length + stoneData.length + bushData.length);
   contact.castShadow = false;
   contact.receiveShadow = false;
   contact.renderOrder = -1;
@@ -914,6 +815,11 @@ function buildInstances(scene) {
   for (const s of stoneData) {
     const r = 0.6 * s.s;
     tmpM.compose(tmpP.set(s.x, 0.03, s.z), tmpQ, tmpS.set(r, 1, r));
+    contact.setMatrixAt(placedShadows++, tmpM);
+  }
+  for (const b of bushData) {
+    const r = 0.5 * b.s;
+    tmpM.compose(tmpP.set(b.x, 0.03, b.z), tmpQ, tmpS.set(r, 1, r));
     contact.setMatrixAt(placedShadows++, tmpM);
   }
   contact.count = placedShadows;
@@ -968,8 +874,8 @@ export function setSnow(on) {
 function paintSeason() {
   const s = look();
   if (groundGeo) paintGround(true);
-  // the trails wear the season too, so they are laid again in its colour
-  if (pathScene) buildPaths(pathScene);
+  // the meadow takes the season in its own colours, without a rebuild
+  paintMeadow();
   const crowns = SEASON_CROWNS[s];
   for (const t of treeData) {
     const list = t.kind === 'pine' ? crowns.pine : crowns.leaf;
@@ -981,8 +887,6 @@ function paintSeason() {
       if (part.mesh.instanceColor) part.mesh.instanceColor.needsUpdate = true;
     }
   }
-  // Snow lies in patches over the meadow, so the grass still shows through it.
-  for (const m of meadowLayers) m.mesh.count = m.placed;
   if (rockLayer) rockLayer.material.color.set(s === 'winter' ? '#e4eae7' : '#9b9690');
   // A filled cove is dry land like the meadow: it wears the same shades.
   for (const disc of zoneDiscs) disc.material = mat(SEASON_GRASS[s][0]);
@@ -1017,18 +921,6 @@ export function worldSnapshot() {
 }
 
 export function buildWorld(scene) {
-  // The island comes with one trail: a main road from the porch, past the beds
-  // and out to the middle of the clearing, with two clear forks. Every cell
-  // touches the next one, so the road is joined from end to end.
-  const trail = [
-    // main: porch -> beds -> the middle of the clearing
-    [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [1, 1], [1, 2], [2, 3], [3, 3],
-    // fork to the vegetable beds
-    [-1, -1], [-1, -2], [-2, -2], [-3, -2],
-    // fork to the coop yard
-    [2, 1], [3, 1],
-  ];
-  for (const [x, z] of trail) addPathTile(x, z, 0);
   buildGround(scene);
   buildWater(scene);
 
