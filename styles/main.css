@@ -3020,3 +3020,25 @@ body[data-weather="snow"] #weather {
   display: block;
   margin: 0 auto 6px;
 }
+
+
+/* The splash is the painted picture, as it was: no season wash over it */
+#splash .splash-stage::after {
+  background: none;
+  animation: none;
+}
+
+#splash .splash-stage::before {
+  filter: none;
+}
+
+
+/* The splash is the plain painted picture, whatever the season: no wash, no filter */
+#splash[data-season] .splash-stage::before {
+  filter: none;
+}
+
+#splash[data-season] .splash-stage::after {
+  background: none;
+  animation: none;
+}

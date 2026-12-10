@@ -923,8 +923,6 @@ export function createCampfire() {
   light.position.set(0, 1.1, 0);
   g.add(light);
   g.userData.light = light;
-  // a bench and a log seat by the fire
-  part(g, geo.cyl, mat('#8b6239'), 1.3, 0.16, 0.6, 0.22, 1.4, 0.22).rotation.z = Math.PI / 2;
   return g;
 }
 

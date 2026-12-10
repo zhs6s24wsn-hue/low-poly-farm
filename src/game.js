@@ -7,7 +7,7 @@ import {
 import * as M from './models.js';
 import {
   buildWorld, animateWorld, openZone, canBuild, addBlocker, removeBlocker, worldSnapshot, coastDist, ZONES,
-  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, buildMeadow,
+  instanceRecord, hideProp, showProp, applySeason, setSnow, spaceFree, animalSpotOk, addPathTile, addFenceSegment, buildSiteProps, repaintGround, buildMeadow,
   applyRemovedSiteIds, removedSiteIds, siteRecordAt, removeSiteRecord, nearestSiteRecord, removePropNear,
 } from './world.js';
 import * as ui from './ui.js';
@@ -340,6 +340,7 @@ function placeBuilding() {
     if (buildKind === 'path') addPathTile(x, z, buildRot);
     else addFenceSegment(x, z, buildRot);
     buildSiteProps(scene);
+    repaintGround(); // the trail is painted into the ground, not a mesh
     sfx('build');
     floatText(new THREE.Vector3(x, 0.6, z), buildKind === 'path' ? '+ тропа' : '+ забор', '#fff3cf');
     save();
@@ -1894,6 +1895,7 @@ function removeSiteAt(clientX, clientY) {
       const isFence = rec.kind === undefined;
       removeSiteRecord(rec.id);
       buildSiteProps(scene);
+      repaintGround(); // the cleared earth goes back to grass
       floatText(new THREE.Vector3(rec.x, 0.6, rec.z), isFence ? '− забор' : '− тропа', '#ffe7c4');
       sfx('mine');
       save();

@@ -166,6 +166,18 @@ function look() {
   return snowy ? 'winter' : season;
 }
 
+// Distance to the nearest cleared trail tile. A trail is painted into the ground,
+// so its edge is a soft blend instead of a staircase of grid squares.
+function pathDist(x, z) {
+  let best = Infinity;
+  for (const p of sitePaths) {
+    if (p.removed) continue;
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 function colorAt(cx, cz, c) {
   const s = look();
   const zi = zoneIndexAt(cx, cz);
@@ -183,6 +195,12 @@ function colorAt(cx, cz, c) {
   const w = 0.18 * Math.sin(cx * 0.21 + cz * 0.17);
   if (w > 0) c.lerp(mixC.set(g[3]), w);
   else c.offsetHSL(0, 0, w * 0.35);
+  // a cleared trail: the grass is gone and brown earth shows, with a soft edge
+  const pd = pathDist(cx, cz);
+  if (pd < 1.6) {
+    const k = Math.min(1, (1.6 - pd) / 0.9);
+    c.lerp(mixA.set(s === 'winter' ? '#c6b295' : '#cbb48d'), k * k);
+  }
   return c;
 }
 
@@ -197,6 +215,11 @@ function paintGround() {
     colors.setXYZ(i, c.r * v, c.g * v, c.b * v);
   }
   colors.needsUpdate = true;
+}
+
+// A trail was laid or taken away: the ground itself has to be painted again.
+export function repaintGround() {
+  if (groundGeo) paintGround();
 }
 
 // Thousands of blades, clover, daisies and pebbles in one draw call each.
@@ -246,7 +269,8 @@ export function buildMeadow(scene) {
 
 function buildGround(scene) {
   const size = HALF * 2;
-  groundGeo = new THREE.PlaneGeometry(size, size, 96, 96).rotateX(-Math.PI / 2);
+  // fine enough vertices that a cleared trail paints as a smooth brown strip
+  groundGeo = new THREE.PlaneGeometry(size, size, 128, 128).rotateX(-Math.PI / 2);
   const pos = groundGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
   groundGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
@@ -426,34 +450,8 @@ export function buildSiteProps(scene) {
   }
   sitePropsMesh = [];
 
-  const paths = pathTiles.filter((t) => !t.removed);
-  if (paths.length) {
-    // A trail is bare, light earth: flat squares that overlap a little, so
-    // straight and turned runs both read as one continuous band, no planks.
-    const geoPath = new THREE.BoxGeometry(1.3, 0.04, 1.3);
-    const mesh = new THREE.InstancedMesh(geoPath, mat('#ffffff'), paths.length);
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    mesh.userData.type = 'ground';
-    // the records behind each instance, so a tap can find the tile it hit
-    mesh.userData.records = paths;
-    mesh.userData.siteKind = 'path';
-    const color = new THREE.Color();
-    paths.forEach((t, i) => {
-      // sit on the ground, not under it, so the trail stays visible at any zoom
-      const y = heightAt(t.x, t.z) + 0.03;
-      tmpQ.setFromAxisAngle(UP, t.rot);
-      tmpM.compose(tmpP.set(t.x, y, t.z), tmpQ, tmpS.set(1, 1, 1));
-      mesh.setMatrixAt(i, tmpM);
-      color.set(t.kind === 1 ? '#e9dbb8' : '#e1cfa8');
-      color.offsetHSL(0, 0, (Math.random() - 0.5) * 0.01);
-      mesh.setColorAt(i, color);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    scene.add(mesh);
-    sitePropsMesh.push(mesh);
-  }
+  // Trails are painted into the ground itself, so only the fences are meshes here.
+
 
   const fences = fenceSegs.filter((f) => !f.removed);
   if (fences.length) {
@@ -733,6 +731,13 @@ export function worldSnapshot() {
 }
 
 export function buildWorld(scene) {
+  // The island comes with trails of its own: cleared brown earth, easy to walk
+  // on. The player can lengthen them or take them away later.
+  const trail = [
+    [-3, 1], [-2, 1], [-1, 1], [0, 2], [1, 2], [2, 3], [3, 3], [4, 4],
+    [-2, 2], [-1, 3], [0, 4], [-4, 2],
+  ];
+  for (const [x, z] of trail) addPathTile(x, z, 0);
   buildGround(scene);
   buildWater(scene);
 
