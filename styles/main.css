@@ -3205,3 +3205,10 @@ body.maint #tutor {
   0%, 100% { box-shadow: 0 2px 8px rgba(80, 45, 20, 0.2); }
   50% { box-shadow: 0 2px 16px rgba(127, 178, 74, 0.75), 0 0 0 3px rgba(127, 178, 74, 0.35); }
 }
+
+
+/* В заказе не хватает товара: прогресс виден красным */
+.row-text small.short {
+  color: #b5533c;
+  font-weight: 700;
+}

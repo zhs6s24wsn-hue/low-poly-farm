@@ -29,7 +29,7 @@ const SUN_OFFSET = new THREE.Vector3(-12, 24, 10);
 const PITCH = Math.sin(Math.atan2(OFFSET.y, Math.hypot(OFFSET.x, OFFSET.z)));
 const NAMES = ['Марта', 'Игнат', 'Лука', 'Вера', 'Тимка', 'Соня', 'Прохор', 'Ника'];
 const ENERGY_COST = { tree: 2, stone: 3, harvest: 1, feed: 1, collect: 1, craft: 2, build: 3, zone: 8 };
-const XP = { gather: 2, harvest: 4, craft: 6, order: 14, build: 8, upgrade: 12, zone: 20 };
+const XP = { gather: 2, harvest: 5, craft: 6, product: 8, order: 15, build: 8, upgrade: 12, zone: 20 };
 
 function freshState() {
   return {
@@ -215,7 +215,26 @@ function earlyCost(cost, level) {
   return out;
 }
 function spend(cost) {
-  for (const [k, v] of Object.entries(cost)) state.res[k] -= v;
+  // Nothing may go below zero: an order is checked before it is paid.
+  for (const [k, v] of Object.entries(cost)) state.res[k] = Math.max(0, (state.res[k] || 0) - v);
+}
+
+// The one place that decides whether every item of an order is in the barn.
+function canFulfillOrder(items) {
+  return Object.entries(items).every(([k, n]) => (state.res[k] || 0) >= n);
+}
+
+// The goods the farm can already make at its level: an order never asks for a
+// product whose building is still locked, so it can always be completed.
+function unlockedGoods() {
+  const goods = new Set(['wood', 'stone']);
+  for (const [id, def] of Object.entries(BUILD)) {
+    if ((UNLOCK[id] || 1) > state.level) continue;
+    if (def.crop) goods.add(def.crop);
+    if (CRAFT[id]) Object.keys(CRAFT[id].outputs).forEach((k) => goods.add(k));
+    if (def.animal) goods.add(ANIMALS[def.animal].product);
+  }
+  return [...goods].filter((k) => ITEM_VALUE[k]);
 }
 let overflowToastAt = 0;
 
@@ -792,7 +811,7 @@ function collectAnimal(a, quiet) {
   burst(new THREE.Vector3(a.mesh.position.x, 0.4, a.mesh.position.z), 'spark', 6);
   bumpDaily(ANIMALS[a.kind].product);
   tutorAdvance(2);
-  addXp(3);
+  addXp(XP.product);
   if (!quiet) sfx('coin');
   render();
   save();
@@ -834,7 +853,8 @@ function craftAction(b) {
 // Orders -----------------------------------------------------------------
 
 function makeOrder(slot = 0) {
-  const pool = Object.keys(ITEM_VALUE);
+  // only what the farm can already make: a locked building never blocks an order
+  const pool = unlockedGoods();
   const items = {};
   // a board of different sizes: two quick jobs, two medium, one big one
   const big = slot >= 4;
@@ -854,10 +874,10 @@ function makeOrder(slot = 0) {
 
 function fulfill(i) {
   const order = state.orders[i];
-  const ok = Object.entries(order.items).every(([k, v]) => state.res[k] >= v);
-  if (!ok) {
+  if (!canFulfillOrder(order.items)) {
     sfx('error');
-    return ui.toast('Не хватает товаров');
+    const miss = Object.entries(order.items).find(([k, n]) => (state.res[k] || 0) < n);
+    return ui.toast(`Недостаточно ресурсов: ${RES[miss[0]].name}`);
   }
   spend(order.items);
   state.res.coins += order.reward;
@@ -866,7 +886,8 @@ function fulfill(i) {
   state.orders[i] = makeOrder(i);
   bumpDaily('ordersDone');
   tutorAdvance(3);
-  addXp(XP.order);
+  // an order always pays experience, more for a large one
+  addXp(Math.min(50, 15 + Math.round(order.reward / 10)));
   ui.toast(`${order.who} доволен: +${order.reward} монет`);
   sfx('coin');
   render();
@@ -968,10 +989,11 @@ function renderOrdersSheet() {
     return {
       icon: RES[entries[0][0]].icon,
       text: entries.map(([k, v]) => `${v} ${RES[k].name}`).join(', '),
-      note: `${o.who} ждёт заказ`,
+      // the progress is shown, and it turns red when something is missing
+      note: entries.map(([k, n]) => `${RES[k].name} ${state.res[k] || 0}/${n}`).join(', '),
       who: o.who,
       reward: o.reward,
-      can: entries.every(([k, v]) => state.res[k] >= v),
+      can: canFulfillOrder(o.items),
     };
   });
   if (state.ship) {
@@ -979,11 +1001,16 @@ function renderOrdersSheet() {
     rows.unshift({
       icon: 'dock',
       text: `Корабль: ${e.map(([k, v]) => `${v} ${RES[k].name}`).join(', ')}`,
-      note: 'Большой заказ',
+      note: e.map(([k, n]) => `${RES[k].name} ${state.res[k] || 0}/${n}`).join(', '),
       who: 'Корабль',
       reward: state.ship.reward,
-      can: e.every(([k, v]) => state.res[k] >= v),
+      can: canFulfillOrder(state.ship.items),
     });
+  }
+  const btn = document.getElementById('orders-refresh');
+  if (btn) {
+    const left = state.refreshAt > gameTime ? Math.ceil((state.refreshAt - gameTime) / 60) : 0;
+    btn.textContent = left ? `Обновить заказ (через ${left} мин или 15 монет)` : 'Обновить заказы';
   }
   ui.renderOrders(rows, (i) => (state.ship && i === 0 ? deliverShip() : fulfill(i)));
 }
@@ -2583,8 +2610,10 @@ function loadSave() {
   if (s.weather) Object.assign(state.weather, s.weather);
   if (Array.isArray(s.removedDecor)) state.removedDecor = s.removedDecor;
   state.gift = Boolean(s.gift);
-  // The real calendar decides the season, so a December save opens in winter.
-  state.season = realSeason();
+  // The player's own season wins over the calendar; an old save has none and the
+  // real month decides it.
+  const chosen = SEASONS.findIndex((s) => s.id === (s.settings && s.settings.season));
+  state.season = chosen >= 0 ? chosen : realSeason();
   state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
   state.tutorial = typeof s.tutorial === 'number' ? s.tutorial : 0;
   state.lastBonus = typeof s.lastBonus === 'string' ? s.lastBonus : '';
@@ -2698,16 +2727,24 @@ function setSeason(index) {
 
 // The order board can be redrawn once in ORDER_REFRESH_SEC.
 function refreshOrders() {
+  // An inconvenient order is never a dead end: it can be redrawn for a few coins
+  // while the free refresh is still on cooldown.
+  const coins = 15;
   if (state.refreshAt > gameTime) {
-    const left = Math.ceil((state.refreshAt - gameTime) / 60);
-    sfx('error');
-    return ui.toast(`Обновить можно через ${left} мин`);
+    if (state.res.coins < coins) {
+      const left = Math.ceil((state.refreshAt - gameTime) / 60);
+      sfx('error');
+      return ui.toast(`Обновить можно через ${left} мин или за ${coins} монет`);
+    }
+    state.res.coins -= coins;
+    ui.toast(`Заказ обновлён: −${coins} монет`);
+  } else {
+    ui.toast('Заказы обновлены');
   }
   state.orders = [];
   for (let i = 0; i < ORDER_SLOTS; i++) state.orders.push(makeOrder(i));
   state.refreshAt = gameTime + ORDER_REFRESH_SEC;
   sfx('click');
-  ui.toast('Заказы обновлены');
   renderOrdersSheet();
   save();
 }

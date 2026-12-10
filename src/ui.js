@@ -174,6 +174,8 @@ export function renderOrders(rows, onFulfill) {
   if (!rows.length) box.innerHTML = '<p class="muted">Заказов пока нет</p>';
   rows.forEach((r, i) => {
     const el = rowEl(r.icon, r.text, r.note, `${ICONS.coin}${r.reward}`);
+    // the progress turns red when something of the order is missing
+    if (!r.can) el.querySelector('.row-text small')?.classList.add('short');
     const tag = document.createElement('span');
     tag.className = 'who';
     tag.textContent = r.who;
