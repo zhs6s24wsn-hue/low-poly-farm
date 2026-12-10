@@ -3212,3 +3212,35 @@ body.maint #tutor {
   color: #b5533c;
   font-weight: 700;
 }
+
+
+/* Быстрый сбор: маленькая кнопка над доком справа, центр карты не закрыт */
+#quick {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--dock) + 8px);
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--green);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  z-index: 6;
+  box-shadow: 0 6px 14px rgba(40, 90, 30, 0.24);
+}
+
+#quick[hidden] {
+  display: none;
+}
+
+/* Метка версии сборки в меню */
+.build-ver {
+  margin: 8px 0 2px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #a08a70;
+}

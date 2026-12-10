@@ -57,6 +57,8 @@ export const ZONES = [
   { name: 'Южный берег', x: 6, z: 28, r: 11, open: false, level: 3, cost: { coins: 260, wood: 260 } },
   { name: 'Бухта', x: 50, z: -20, r: 11, open: false, kind: 'fill', level: 4, cost: { coins: 360, stone: 80 } },
   { name: 'Дальний мыс', x: -44, z: -28, r: 11, open: false, level: 5, cost: { coins: 420, wood: 300, stone: 120 } },
+  { name: 'Западный луг', x: -34, z: 22, r: 12, open: false, kind: 'fill', level: 3, cost: { coins: 300, stone: 60 } },
+  { name: 'Тихий залив', x: 30, z: 30, r: 12, open: false, kind: 'fill', level: 5, cost: { coins: 480, wood: 260, stone: 140 } },
 ];
 
 const blockers = [];

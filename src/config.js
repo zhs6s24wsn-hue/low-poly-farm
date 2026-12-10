@@ -415,3 +415,10 @@ export const FREE_SEEDS = 2;
 export const MAINTENANCE_MODE = false;
 export const MAINTENANCE_MESSAGE =
   'Сейчас идут технические работы. Обновляем остров и добавляем новые механики. Зайдите чуть позже!';
+
+
+// Build version, shown in the menu so testers know what they run.
+export const VERSION = 'v0.2.0';
+
+// Offline time counts up to eight hours: a long absence cannot break balance.
+export const OFFLINE_MAX_SEC = 8 * 3600;

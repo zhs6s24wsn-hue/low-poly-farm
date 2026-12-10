@@ -470,7 +470,11 @@ export function renderMenu(data, h) {
 
   head('Сохранение');
   box.appendChild(goButton('Сохранить игру', h.onSave, { wide: true }));
-  box.appendChild(goButton('Новая игра / Сброс', h.onReset, { wide: true, danger: true }));
+  box.appendChild(goButton('Сбросить прогресс', h.onReset, { wide: true, danger: true }));
+  const build = document.createElement('div');
+  build.className = 'build-ver';
+  build.textContent = `Сборка ${data.version || '—'}`;
+  box.appendChild(build);
 
   // The project's own check: the same data the CI workflow verifies on GitHub.
   head('Проверка');

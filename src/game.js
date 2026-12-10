@@ -3,7 +3,7 @@ import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
   SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
-  MAINTENANCE_MODE, MAINTENANCE_MESSAGE,
+  MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC,
 } from './config.js';
 import * as M from './models.js';
 import {
@@ -69,6 +69,7 @@ function freshState() {
     settings: { sound: true, night: true, quality: 'auto', season: null },
     tutorial: 0,
     lastBonus: '',
+    lastActiveAt: 0,
     daily: null,
     refreshAt: 0,
   };
@@ -409,7 +410,8 @@ function placeBuilding() {
   const b = addBuilding(buildKind, marker.position.x, marker.position.z, { rot: buildRot });
   if (buildKind === 'cottage') {
     for (let i = 0; i < 2; i++) spawnVillager();
-    spawnPets(); // a lived-in home brings a cat and a dog with it
+    spawnPets();
+spawnGulls(); // a lived-in home brings a cat and a dog with it
   }
   const p = new THREE.Vector3(b.x, 1, b.z);
   burst(p, 'dust', 12);
@@ -628,6 +630,7 @@ function openBuilding(b) {
   const next = b.def.levels[b.level];
   if (next) {
     lines.push(['Улучшение', costText(next.cost)]);
+    lines.push(['После улучшения', nextLevelText(b, next)]);
     actions.push({
       label: `Улучшить до ${b.level + 1} уровня`,
       enabled: canAfford(next.cost),
@@ -1507,6 +1510,7 @@ function renderMenuSheet() {
       profile: playerProfile(),
       settings: state.settings,
       season: state.season,
+      version: VERSION,
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
       ordersDone: state.stats.ordersDone,
@@ -1553,14 +1557,7 @@ function renderMenuSheet() {
         ui.toast('Игра сохранена');
         sfx('coin');
       },
-      onReset: () => {
-        try {
-          localStorage.removeItem(SAVE_KEY);
-        } catch (e) {
-          // Storage can be blocked; a reload still starts a new game.
-        }
-        location.reload();
-      },
+      onReset: () => confirmReset(),
     }
   );
 }
@@ -2319,7 +2316,15 @@ function updateBadges() {
   if (hidden) {
     // nothing of the map is visible: no label has to be placed at all
     for (const el of badges.values()) el.style.display = 'none';
+    const q = document.getElementById('quick');
+    if (q) q.hidden = true;
     return;
+  }
+  const quick = document.getElementById('quick');
+  if (quick) {
+    const ready = readyOnFarm();
+    quick.hidden = ready === 0;
+    if (ready) quick.textContent = `Собрать (${ready})`;
   }
   for (const b of state.buildings) {
     const st = b.data.craft;
@@ -2538,6 +2543,7 @@ function writeSave() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 3,
+      lastActiveAt: Date.now(),
       res: state.res,
       stats: state.stats,
       level: state.level,
@@ -2619,6 +2625,7 @@ function loadSave() {
   state.lastBonus = typeof s.lastBonus === 'string' ? s.lastBonus : '';
   state.daily = s.daily && typeof s.daily === 'object' ? s.daily : null;
   state.refreshAt = typeof s.refreshAt === 'number' ? s.refreshAt : 0;
+  const lastAt = typeof s.lastActiveAt === 'number' ? s.lastActiveAt : 0;
   pendingRemovedSite = Array.isArray(s.removedSite) ? s.removedSite : [];
   applyWeather(state.weather.kind);
   Object.assign(state.settings, s.settings || {});
@@ -2648,6 +2655,8 @@ function loadSave() {
     if (!home) continue;
     spawnAnimal(a.kind, a.x, a.z, home.mesh.uuid, a);
   }
+  // Everything is in the world: what the farm did while the player was away.
+  if (lastAt) applyOffline(lastAt);
 }
 
 // ---------------------------------------------------------------------------
@@ -2814,6 +2823,152 @@ function applyMaintenance() {
   document.getElementById('splash')?.remove();
 }
 
+// ---------------------------------------------------------------------------
+// Офлайн-прогресс, быстрый сбор, чайки и подтверждение сброса.
+
+// What the farm did while the player was away: crops and products finish, and the
+// residents earn a little. At most eight hours count, so balance holds.
+function applyOffline(lastAt) {
+  const elapsed = Math.min(OFFLINE_MAX_SEC, Math.max(0, (Date.now() - lastAt) / 1000));
+  if (elapsed < 300) return; // under five minutes is not worth a card
+  let crops = 0;
+  let products = 0;
+  for (const b of state.buildings) {
+    const d = levelDef(b);
+    if (b.def.crop && b.data.progress < 1) {
+      const crop = CROPS[b.def.crop];
+      b.data.progress = Math.min(1, b.data.progress + elapsed / d.grow);
+      M.setPlotProgress(b.mesh, b.data.progress, crop.leaf, crop.ripe);
+      if (b.data.progress >= 1) crops++;
+    }
+    const st = b.data.craft;
+    if (st && st.busy) {
+      st.t += elapsed;
+      if (st.t >= st.total) {
+        st.busy = false;
+        st.ready = true;
+      }
+    }
+  }
+  for (const a of state.animals) {
+    if (a.fed && !a.ready) {
+      a.t += elapsed;
+      if (a.t >= animalTime(a)) {
+        a.ready = true;
+        products++;
+      }
+    }
+  }
+  const minutes = Math.floor(elapsed / 60);
+  const coins = Math.min(240, Math.round(minutes * 0.5 * popMax()));
+  const hours = Math.floor(elapsed / 3600);
+  const mins = Math.floor((elapsed % 3600) / 60);
+  const lines = [['Тебя не было', hours ? `${hours} ч ${mins} мин` : `${mins} мин`]];
+  if (crops) lines.push(['Созрело грядок', String(crops)]);
+  if (products) lines.push(['Готово продукции', String(products)]);
+  if (coins) lines.push(['Жители заработали', `${coins} монет`]);
+  ui.openInfo({
+    title: 'Пока тебя не было',
+    lines,
+    actions: [{
+      label: 'Забрать',
+      onClick: () => {
+        if (coins) state.res.coins += coins;
+        state.energy = maxEnergy();
+        ui.closeInfo();
+        sfx('coin');
+        render();
+        save();
+      },
+    }],
+  });
+  sfx('coin');
+}
+
+// What the next level of a building changes, in one line.
+function nextLevelText(b, next) {
+  const now = levelDef(b);
+  const parts = [];
+  if (next.cap) parts.push(`мест ${now.cap} → ${next.cap}`);
+  if (next.out) parts.push(`выход ${now.out} → ${next.out}`);
+  if (next.yield) parts.push(`урожай ${now.yield} → ${next.yield}`);
+  if (next.time) parts.push(`производство ${now.time} → ${next.time} с`);
+  if (next.grow) parts.push(`рост ${now.grow} → ${next.grow} с`);
+  if (next.bonus) parts.push(`рост +${Math.round(next.bonus * 100)}%`);
+  if (next.mood) parts.push(`счастье +${next.mood}`);
+  if (next.cut) parts.push(`скупка ${Math.round(next.cut * 100)}%`);
+  if (next.res) parts.push(`жителей +${next.res}`);
+  return parts.length ? parts.join(', ') : 'крепче и красивее';
+}
+
+// Everything that is ready on the farm, without the player looking for it.
+function readyOnFarm() {
+  let n = 0;
+  for (const b of state.buildings) {
+    if (b.def.crop && b.data.progress >= 1) n++;
+    if (b.data.craft && b.data.craft.ready) n++;
+  }
+  for (const a of state.animals) if (a.ready) n++;
+  return n;
+}
+
+function collectAll() {
+  for (const b of state.buildings) {
+    if (b.def.crop && b.data.progress >= 1) harvestPlot(b);
+    if (b.data.craft && b.data.craft.ready) craftAction(b);
+  }
+  for (const a of state.animals) if (a.ready) collectAnimal(a, true);
+  sfx('harvest');
+  render();
+  save();
+}
+
+// Three gulls circle over the bay: cheap, one draw call, moved by the clock.
+const gulls = [];
+
+function spawnGulls() {
+  for (let i = 0; i < 3; i++) {
+    const bird = M.createButterfly('#f4f7f8');
+    bird.scale.setScalar(2.2);
+    bird.userData.r = 15 + i * 5;
+    bird.userData.fly = 9 + i * 2;
+    scene.add(bird);
+    gulls.push(bird);
+  }
+}
+
+function animateGulls(t) {
+  for (const g of gulls) {
+    const a = t * 0.22 + g.userData.r;
+    g.position.set(
+      Math.cos(a) * g.userData.r,
+      g.userData.fly + Math.sin(t * 0.8 + g.userData.r) * 0.7,
+      Math.sin(a) * g.userData.r
+    );
+    M.animateButterfly(g, t * 2 + g.userData.r);
+  }
+}
+
+// A reset needs a second tap: a saved farm is never lost by accident.
+function confirmReset() {
+  ui.openInfo({
+    title: 'Сбросить прогресс?',
+    lines: [['Ферма', 'будет удалена полностью'], ['Вернуть', 'будет нельзя']],
+    actions: [{
+      label: 'Да, стереть всё',
+      danger: true,
+      onClick: () => {
+        try {
+          localStorage.removeItem(SAVE_KEY);
+        } catch (e) {
+          // storage can be blocked: a reload still starts a new farm
+        }
+        location.reload();
+      },
+    }],
+  });
+}
+
 // The building under a tap, or the closest one to that point on the ground: a
 // finger is wider than a small coop, so a tap near it opens it too.
 function nearestBuildingAt(clientX, clientY) {
@@ -2955,6 +3110,7 @@ document.getElementById('tutor-skip')?.addEventListener('click', () => {
   save();
 });
 document.getElementById('orders-refresh')?.addEventListener('click', () => refreshOrders());
+document.getElementById('quick')?.addEventListener('click', () => collectAll());
 document.getElementById('maint-retry')?.addEventListener('click', () => location.reload());
 
 // Первый запуск: обучение, ежедневный бонус, а при техработах — экран работ.
@@ -3158,6 +3314,7 @@ function frame() {
   // Live things in the world
   updateFx(dt);
   animateWorld(gameTime);
+  animateGulls(gameTime);
   updateVillagers(dt, gameTime);
   updateGhost();
   if (ui.currentSheet() === 'build' && buildCat !== 'yard') markerUnderCrosshair();
