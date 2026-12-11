@@ -229,6 +229,12 @@ export function renderOrders(rows, onFulfill) {
       box.appendChild(el);
       return;
     }
+    // A row may open a section instead of handing over goods: the guide, a tab.
+    if (r.open) {
+      el.appendChild(goButton(r.button || 'Открыть', r.open));
+      box.appendChild(el);
+      return;
+    }
     el.appendChild(goButton(r.can ? 'Сдать' : 'Мало', () => onFulfill(r.index ?? i), { disabled: !r.can }));
     box.appendChild(el);
   });

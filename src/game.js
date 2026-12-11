@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
-  HOUSE_NAMES, HOUSE_COST, QUESTS, MILESTONES, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
+  HOUSE_NAMES, HOUSE_COST, QUESTS, MILESTONES, RES_SOURCE, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
   SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
   MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC, resName,
   AUTHOR, CHANGELOG,
@@ -259,6 +259,32 @@ function unlockedGoods() {
   }
   return [...goods].filter((k) => ITEM_VALUE[k]);
 }
+// The goods the farm can make right now: its own buildings are already there,
+// and what lies in the barn can be handed over too, so an order for them never
+// needs a new purchase first.
+function producibleGoods() {
+  const goods = new Set(['wood', 'stone']);
+  for (const b of state.buildings) {
+    if (b.def.crop) goods.add(b.def.crop);
+    if (CRAFT[b.id]) Object.keys(CRAFT[b.id].outputs).forEach((k) => goods.add(k));
+    if (b.def.animal) goods.add(ANIMALS[b.def.animal].product);
+  }
+  for (const k of STORE_KEYS) {
+    if ((state.res[k] || 0) > 0) goods.add(k);
+  }
+  return [...goods].filter((k) => k !== 'coins' && ITEM_VALUE[k]);
+}
+
+// What an order or a ship may ask for: mostly what the farm makes now, and
+// sometimes what it can unlock at its level, so a board never demands a product
+// whose building is still out of reach.
+function orderPool() {
+  const now = producibleGoods();
+  const all = unlockedGoods();
+  if (!now.length) return all;
+  return Math.random() < 0.75 ? now : all;
+}
+
 let overflowToastAt = 0;
 
 // The farm is built from these: they are never sold off to make room, so a barn
@@ -924,7 +950,7 @@ function craftAction(b) {
 
 function makeOrder(slot = 0) {
   // only what the farm can already make: a locked building never blocks an order
-  const pool = unlockedGoods();
+  const pool = orderPool();
   const items = {};
   // a board of different sizes: two quick jobs, two medium, one big one
   const big = slot >= 4;
@@ -954,6 +980,7 @@ function fulfill(i) {
       lines: [
         ['Нужно', `${miss[1]} ${name}`],
         ['Есть', `${state.res[miss[0]] || 0} ${name}`],
+        ['Где взять', RES_SOURCE[miss[0]] || 'собери на острове'],
       ],
       actions: [{
         label: 'Открыть справочник',
@@ -1085,17 +1112,41 @@ function render() {
   if (sheet === 'menu') renderMenuSheet();
 }
 
+// Что логичнее сделать сейчас: короткий совет в «Заказах», чтобы игрок всегда
+// видел следующий шаг и из него не получался тупик.
+function nextStepHint() {
+  if (!state.buildings.some((b) => b.id === 'dock') && canAfford(BUILD.dock.levels[0].cost)) {
+    return 'Построй причал (Строить → Декор): он платит за морские поставки';
+  }
+  if (!state.buildings.some((b) => b.def.crop) && canAfford(BUILD.plot_wheat.levels[0].cost)) {
+    return 'Построй грядку пшеницы: Строить → Фермерство';
+  }
+  if (state.energy < 15) {
+    return 'Энергия кончается: отдохни у дома (меню → Дом) или подожди немного';
+  }
+  if (state.orders.some((o) => canFulfillOrder(o.items))) {
+    return 'Сдай готовый заказ: он платит монеты и опыт';
+  }
+  if (state.ship) return 'Загрузи корабль у причала: он платит больше заказов';
+  const ready = readyOnFarm();
+  if (ready > 0) return `Собери готовое: на ферме ждёт ${ready}`;
+  return 'Собери урожай и продай лишнее на рынке, чтобы накопить монеты';
+}
+
 function renderOrdersSheet() {
   // Every row carries the order it belongs to: the ship row and the hint row
   // stand first, and the index of an order never shifts with them.
   const rows = state.orders.map((o, index) => {
     const entries = Object.entries(o.items);
+    const miss = entries.find(([k, n]) => (state.res[k] || 0) < n);
     return {
       index,
       icon: RES[entries[0][0]].icon,
       text: entries.map(([k, v]) => `${v} ${resName(k, v)}`).join(', '),
-      // the progress is shown, and it turns red when something is missing
-      note: entries.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', '),
+      // the progress is shown with where the missing good comes from, so a red
+      // line in the sheet never leaves the player without a next step
+      note: entries.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', ')
+        + (miss ? ` · ${RES_SOURCE[miss[0]] || 'на острове'}` : ''),
       who: o.who,
       reward: o.reward,
       can: canFulfillOrder(o.items),
@@ -1103,11 +1154,13 @@ function renderOrdersSheet() {
   });
   if (state.ship) {
     const e = Object.entries(state.ship.items);
+    const miss = e.find(([k, n]) => (state.res[k] || 0) < n);
     rows.unshift({
       index: 'ship',
       icon: 'dock',
       text: `Корабль: ${e.map(([k, v]) => `${v} ${resName(k, v)}`).join(', ')}`,
-      note: e.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', '),
+      note: e.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', ')
+        + (miss ? ` · ${RES_SOURCE[miss[0]] || 'на острове'}` : ''),
       who: 'Корабль',
       reward: state.ship.reward,
       can: canFulfillOrder(state.ship.items),
@@ -1134,6 +1187,27 @@ function renderOrdersSheet() {
       hint: true,
     });
   }
+  // The next step stands at the very top, then the pier, then the orders: the
+  // player always reads what to do before the wish list of the customers.
+  rows.unshift({
+    icon: 'orders',
+    text: 'Что дальше',
+    note: nextStepHint(),
+    who: 'Совет',
+    reward: 0,
+    can: false,
+    hint: true,
+  });
+  rows.push({
+    icon: 'orders',
+    text: 'Где взять товары',
+    note: 'рецепты переработки и постройки — в «Справочнике»',
+    who: 'Подсказка',
+    reward: 0,
+    can: true,
+    open: openGuide,
+    button: 'Справочник',
+  });
   ui.renderOrders(rows, (i) => (i === 'ship' ? deliverShip() : fulfill(i)));
 }
 
@@ -1351,7 +1425,7 @@ function makeShip() {
     state.shipTimer = 60; // look again a minute later, without a toast
     return;
   }
-  const kinds = ['bread', 'cheese', 'cloth', 'fish', 'honey', 'planks', 'furniture'];
+  const kinds = orderPool();
   const items = {};
   for (let i = 0; i < 3; i++) {
     const k = kinds[Math.floor(Math.random() * kinds.length)];
