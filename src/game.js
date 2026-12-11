@@ -2419,8 +2419,10 @@ function keepOutOfPlots(mesh) {
   }
 }
 
-// The info panel, looked up once: getElementById on every frame is wasted work.
+// The info panel and the quick-collect button, looked up once: getElementById
+// on every frame is wasted work.
 const infoEl = document.getElementById('info');
+const quickEl = document.getElementById('quick');
 
 function updateBadges() {
   // The labels follow the map in the very same frame as the camera, with
@@ -2429,15 +2431,13 @@ function updateBadges() {
   if (hidden) {
     // nothing of the map is visible: no label has to be placed at all
     for (const el of badges.values()) el.style.display = 'none';
-    const q = document.getElementById('quick');
-    if (q) q.hidden = true;
+    if (quickEl) quickEl.hidden = true;
     return;
   }
-  const quick = document.getElementById('quick');
-  if (quick) {
+  if (quickEl) {
     const ready = readyOnFarm();
-    quick.hidden = ready === 0;
-    if (ready) quick.textContent = `Собрать (${ready})`;
+    quickEl.hidden = ready === 0;
+    if (ready) quickEl.textContent = `Собрать (${ready})`;
   }
   for (const b of state.buildings) {
     const st = b.data.craft;
@@ -2491,10 +2491,16 @@ function updateBadges() {
   // one is hungry, the product icon pulsing when something is ready to collect.
   for (const b of state.buildings) {
     if (!b.def.animal) continue;
-    const list = state.animals.filter((a) => a.homeId === b.mesh.uuid);
-    if (!list.length) continue;
-    const ready = list.some((a) => a.ready);
-    const hungry = list.some((a) => !a.fed && !a.ready);
+    let count = 0;
+    let ready = false;
+    let hungry = false;
+    for (const a of state.animals) {
+      if (a.homeId !== b.mesh.uuid) continue;
+      count++;
+      if (a.ready) ready = true;
+      else if (!a.fed) hungry = true;
+    }
+    if (!count) continue;
     const icon = ready ? ANIMALS[b.def.animal].icon : hungry ? 'wheat' : null;
     const node = badgeEl(b);
     if (!icon) {
