@@ -1093,8 +1093,10 @@ export function buildWorld(scene) {
   // enough that the island stays wooded however much the player fells.
   scatter(scene, 'tree', 920);
   scatter(scene, 'palm', 16, { tries: 80 });
-  scatter(scene, 'stone', 40);
-  scatter(scene, 'boulder', 14);
+  // stones and boulders: enough of them to gather a load without crossing the
+  // whole island, still few enough that the meadow stays open
+  scatter(scene, 'stone', 64);
+  scatter(scene, 'boulder', 20);
   scatter(scene, 'bush', 90);
   scatter(scene, 'mushroom', 24);
   scatter(scene, 'reeds', 26);
