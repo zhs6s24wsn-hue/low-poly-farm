@@ -326,6 +326,19 @@ export const QUESTS = [
   { icon: 'mood', text: 'Подними счастье до 85', goal: 85, value: (s) => Math.round(s.mood), reward: { coins: 420, xp: 220 } },
 ];
 
+// Вехи фермы: первая цель каждого дела и награда за неё. Игра проверяет их в
+// общем тике, а список живёт во вкладке «Прогресс» меню, без панелей над картой.
+export const MILESTONES = [
+  { id: 'wood50', name: 'Первая поленница', icon: 'wood', goal: 50, reward: { coins: 40, xp: 20 }, value: (s) => s.stats.wood },
+  { id: 'orders5', name: 'Пять заказов', icon: 'orders', goal: 5, reward: { coins: 60, xp: 30 }, value: (s) => s.stats.ordersDone },
+  { id: 'build10', name: 'Десять построек', icon: 'build', goal: 10, reward: { coins: 80, xp: 40 }, value: (s) => s.buildings.length },
+  { id: 'crops20', name: 'Урожай с полей', icon: 'wheat', goal: 20, reward: { coins: 70, xp: 30 }, value: (s) => s.stats.wheat + s.stats.carrot + s.stats.pumpkin + s.stats.corn },
+  { id: 'zones2', name: 'Второй участок', icon: 'map', goal: 2, reward: { coins: 90, xp: 40 }, value: (s) => s.zonesOpen },
+  { id: 'craft10', name: 'Своё производство', icon: 'sawmill', goal: 10, reward: { coins: 100, xp: 50 }, value: (s) => s.stats.planks + s.stats.flour + s.stats.bread + s.stats.cheese + s.stats.cloth },
+  { id: 'ships3', name: 'Морская торговля', icon: 'dock', goal: 3, reward: { coins: 120, xp: 60 }, value: (s) => s.stats.ships || 0 },
+  { id: 'animals6', name: 'Целый двор', icon: 'pop', goal: 6, reward: { coins: 130, xp: 60 }, value: (s) => s.animals.length },
+];
+
 // Farm level: experience needed for the next level. Deliberately slow.
 export function xpForLevel(level) {
   return 200 + level * 180 + level * level * 120;
@@ -416,7 +429,7 @@ export const MAINTENANCE_MESSAGE =
 
 
 // Build version, shown in the menu so testers know what they run.
-export const VERSION = 'v0.4.1';
+export const VERSION = 'v0.5.0';
 
 // Кто сделал ферму: профиль, куда игрок может отправить звёзды или подарок.
 export const AUTHOR = {
@@ -428,6 +441,17 @@ export const AUTHOR = {
 // Что добавилось и что поменялось, новые версии сверху. Строки короткие: их
 // читают с телефона, и каждая говорит об одном деле.
 export const CHANGELOG = [
+  {
+    version: 'v0.5.0',
+    date: 'декабрь 2026',
+    lines: [
+      'Морские поставки: корабль у причала привозит заказ подороже',
+      'Чем выше уровень причала, тем больше платит корабль',
+      'Подсказка в «Заказах», если причала ещё нет',
+      'Вехи фермы: за первую поленницу, заказы и участки дают монеты',
+      'На берегу и на поляне иногда находят ящик с монетами и товаром',
+    ],
+  },
   {
     version: 'v0.4.1',
     date: 'декабрь 2026',

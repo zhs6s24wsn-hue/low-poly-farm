@@ -216,14 +216,20 @@ export function renderOrders(rows, onFulfill) {
   box.innerHTML = '';
   if (!rows.length) box.innerHTML = '<p class="muted">Заказов пока нет</p>';
   rows.forEach((r, i) => {
-    const el = rowEl(r.icon, r.text, r.note, `${ICONS.coin}${r.reward}`);
+    // A hint row has no order behind it: no coin card and no button, only text.
+    const el = rowEl(r.icon, r.text, r.note, r.hint ? '' : `${ICONS.coin}${r.reward}`);
     // the progress turns red when something of the order is missing
-    if (!r.can) el.querySelector('.row-text small')?.classList.add('short');
+    if (!r.can && !r.hint) el.querySelector('.row-text small')?.classList.add('short');
     const tag = document.createElement('span');
     tag.className = 'who';
     tag.textContent = r.who;
     el.querySelector('.row-text').prepend(tag);
-    el.appendChild(goButton(r.can ? 'Сдать' : 'Мало', () => onFulfill(i), { disabled: !r.can }));
+    if (r.hint) {
+      el.classList.add('hint-row');
+      box.appendChild(el);
+      return;
+    }
+    el.appendChild(goButton(r.can ? 'Сдать' : 'Мало', () => onFulfill(r.index ?? i), { disabled: !r.can }));
     box.appendChild(el);
   });
   if (scroll) scroll.scrollTop = top;
@@ -607,6 +613,14 @@ export function renderMenu(data, h) {
       ['Жителей', data.pop],
       ['Счастье', `${Math.round(data.mood)}%`],
     ].forEach(([k, v]) => box.insertAdjacentHTML('beforeend', `<div class="kv"><span>${k}</span><b>${v}</b></div>`));
+    // Вехи: награда приходит сама, здесь видно, что уже взято и что впереди.
+    groupHead('Вехи');
+    for (const m of data.milestones || []) {
+      const right = m.done ? '<span class="ok">✓ взято</span>' : `${m.got}/${m.goal}`;
+      const el = rowEl(m.icon, m.name, m.done ? 'награда получена' : `веха: ${m.got} из ${m.goal}`, right);
+      if (m.done) el.classList.add('done-row');
+      box.appendChild(el);
+    }
     groupHead('Жесты');
     box.insertAdjacentHTML('beforeend', `<div class="help">
       <div class="kv"><span>Один палец</span><b>двигать карту</b></div>

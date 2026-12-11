@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   RES, STORE_KEYS, CROPS, CATS, BUILD, ANIMALS, CRAFT, ITEM_VALUE,
-  HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
+  HOUSE_NAMES, HOUSE_COST, QUESTS, MILESTONES, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
   SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
   MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC, resName,
   AUTHOR, CHANGELOG,
@@ -43,9 +43,10 @@ function freshState() {
     stats: {
       wood: 0, stone: 0, planks: 0, wheat: 0, carrot: 0, pumpkin: 0, corn: 0,
       egg: 0, milk: 0, wool: 0, honey: 0, cheese: 0, cloth: 0, fish: 0, flour: 0, bread: 0, furniture: 0,
-      ordersDone: 0, upgrades: 0,
+      ordersDone: 0, upgrades: 0, ships: 0,
     },
     level: 1,
+    milestones: [],
     xp: 0,
     house: 1,
     mood: 55,
@@ -1041,6 +1042,21 @@ function checkQuests() {
   }
 }
 
+// Вехи фермы. В отличие от заданий, веха — это разовая награда за первое
+// достижение, и её видно во вкладке «Прогресс» меню. Проверка идёт в общем
+// тике раз в полсекунды, поэтому в кадре ничего не считается.
+function checkMilestones() {
+  for (const m of MILESTONES) {
+    if (state.milestones.includes(m.id)) continue;
+    if ((m.value(state) || 0) < m.goal) continue;
+    state.milestones.push(m.id);
+    state.res.coins += m.reward.coins || 0;
+    addXp(m.reward.xp || 0);
+    ui.toast(`Веха: ${m.name} — +${m.reward.coins} монет`);
+    sfx('level');
+  }
+}
+
 // Rendering the HUD and sheets ----------------------------------------------
 
 function render() {
@@ -1070,9 +1086,12 @@ function render() {
 }
 
 function renderOrdersSheet() {
-  const rows = state.orders.map((o) => {
+  // Every row carries the order it belongs to: the ship row and the hint row
+  // stand first, and the index of an order never shifts with them.
+  const rows = state.orders.map((o, index) => {
     const entries = Object.entries(o.items);
     return {
+      index,
       icon: RES[entries[0][0]].icon,
       text: entries.map(([k, v]) => `${v} ${resName(k, v)}`).join(', '),
       // the progress is shown, and it turns red when something is missing
@@ -1085,6 +1104,7 @@ function renderOrdersSheet() {
   if (state.ship) {
     const e = Object.entries(state.ship.items);
     rows.unshift({
+      index: 'ship',
       icon: 'dock',
       text: `Корабль: ${e.map(([k, v]) => `${v} ${resName(k, v)}`).join(', ')}`,
       note: e.map(([k, n]) => `${resName(k, n)} ${state.res[k] || 0}/${n}`).join(', '),
@@ -1098,7 +1118,23 @@ function renderOrdersSheet() {
     const left = state.refreshAt > gameTime ? Math.ceil((state.refreshAt - gameTime) / 60) : 0;
     btn.textContent = left ? `Обновить заказ (через ${left} мин или 15 монет)` : 'Обновить заказы';
   }
-  ui.renderOrders(rows, (i) => (state.ship && i === 0 ? deliverShip() : fulfill(i)));
+  // Sea deliveries need the pier: without it the sheet says where to build it,
+  // instead of an empty wait for a ship that never comes.
+  const dock = state.buildings.find((b) => b.id === 'dock');
+  if (!state.ship) {
+    rows.unshift({
+      icon: 'dock',
+      text: dock ? 'Морские поставки' : 'Морские поставки: нужен причал',
+      note: dock
+        ? `корабль придёт: ${Math.max(1, Math.ceil(state.shipTimer / 60))} мин · причал ${dock.level} ур.`
+        : 'Строить → Декор → Причал, потом улучшай: награда растёт',
+      who: 'Причал',
+      reward: 0,
+      can: false,
+      hint: true,
+    });
+  }
+  ui.renderOrders(rows, (i) => (i === 'ship' ? deliverShip() : fulfill(i)));
 }
 
 function renderMapSheet() {
@@ -1307,7 +1343,14 @@ function workerTick(dt) {
   }
 }
 
+// A sea delivery comes to the pier only, and a better pier pays better: without
+// the dock the ship never arrives, the orders sheet says how to build it.
 function makeShip() {
+  const dock = state.buildings.find((b) => b.id === 'dock');
+  if (!dock) {
+    state.shipTimer = 60; // look again a minute later, without a toast
+    return;
+  }
   const kinds = ['bread', 'cheese', 'cloth', 'fish', 'honey', 'planks', 'furniture'];
   const items = {};
   for (let i = 0; i < 3; i++) {
@@ -1315,8 +1358,10 @@ function makeShip() {
     items[k] = (items[k] || 0) + 3 + Math.floor(Math.random() * 3);
   }
   const value = Object.entries(items).reduce((s, [k, v]) => s + v * ITEM_VALUE[k], 0);
-  state.ship = { items, reward: Math.round(value * 1.8 * moodMultiplier()), who: 'Торговый корабль' };
-  ui.toast('К причалу приплыл торговый корабль');
+  // a better pier sells further: +25% for every level above the first
+  const lift = 1 + 0.25 * (dock.level - 1);
+  state.ship = { items, reward: Math.round(value * 1.8 * moodMultiplier() * lift), who: 'Торговый корабль' };
+  ui.toast(`К причалу приплыл торговый корабль: ${state.ship.reward} монет`);
   sfx('coin');
   render();
 }
@@ -1330,6 +1375,7 @@ function deliverShip() {
   }
   spend(s.items);
   state.res.coins += s.reward;
+  state.stats.ships = (state.stats.ships || 0) + 1;
   state.ship = null;
   state.shipTimer = 240;
   state.mood = Math.min(100, state.mood + 6);
@@ -1634,6 +1680,13 @@ function renderMenuSheet() {
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
       ordersDone: state.stats.ordersDone,
+      milestones: MILESTONES.map((m) => ({
+        icon: m.icon,
+        name: m.name,
+        got: Math.min(m.goal, Math.max(0, Math.round(m.value(state) || 0))),
+        goal: m.goal,
+        done: state.milestones.includes(m.id),
+      })),
       buildings: state.buildings.length,
       pop: popMax(),
       mood: state.mood,
@@ -2194,11 +2247,20 @@ function onTap(clientX, clientY) {
   else if (type === 'animal') tapAnimal(hit.obj);
   else if (type === 'building') tapBuilding(hit.obj);
   else if (type === 'event') {
+    // A find on the shore or on the meadow: coins, and often a load of goods.
     const r = 40 + Math.floor(Math.random() * 50);
     state.res.coins += r;
+    let extra = '';
+    if (Math.random() < 0.5) {
+      const kinds = ['wood', 'stone', 'planks', 'egg', 'wool', 'honey'];
+      const k = kinds[Math.floor(Math.random() * kinds.length)];
+      const n = 3 + Math.floor(Math.random() * 4);
+      addRes(k, n);
+      extra = ` и ${n} ${resName(k, n)}`;
+    }
     addXp(20);
     scene.remove(hit.obj);
-    ui.toast(`+${r} монет из ящика`);
+    ui.toast(`Находка: +${r} монет${extra}`);
     sfx('coin');
     render();
     save();
@@ -2682,6 +2744,7 @@ function writeSave() {
       gift: state.gift,
       season: state.season,
       seasonT: state.seasonT,
+      milestones: state.milestones,
       tutorial: state.tutorial,
       lastBonus: state.lastBonus,
       daily: state.daily,
@@ -2749,6 +2812,7 @@ function loadSave() {
   const wanted = SEASONS.findIndex((one) => one.id === (s.settings && s.settings.season));
   state.season = wanted >= 0 ? wanted : realSeason();
   state.seasonT = typeof s.seasonT === 'number' ? s.seasonT : 0;
+  state.milestones = Array.isArray(s.milestones) ? s.milestones : [];
   state.tutorial = typeof s.tutorial === 'number' ? s.tutorial : 0;
   state.lastBonus = typeof s.lastBonus === 'string' ? s.lastBonus : '';
   state.daily = s.daily && typeof s.daily === 'object' ? s.daily : null;
@@ -3552,6 +3616,8 @@ function frame() {
       xpNext: xpForLevel(state.level),
     });
     ui.setQuest(questInfo());
+    // Вехи проверяются здесь же, раз в полсекунды: в кадре ничего не считается.
+    checkMilestones();
     const sheet = ui.currentSheet();
     if (sheet === 'farm') renderFarmSheet();
     else if (sheet === 'orders') renderOrdersSheet();
