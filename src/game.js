@@ -3310,9 +3310,9 @@ function applyQuality() {
   // Never above 2x the phone's own ratio: more pixels only cost the frame rate.
   const cap = q === 'medium' ? 1.25 : 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap));
-  // One 1024 map covers the whole island: enough for soft rural shadows, and
-  // cheap enough that the shadow pass never dominates a phone's frame.
-  setShadowSize(1024);
+  // One map covers the whole island: 1024 is enough for soft rural shadows. The
+  // medium setting drops it to 512, for the phones that struggle with the pass.
+  setShadowSize(q === 'medium' ? 512 : 1024);
   renderer.shadowMap.needsUpdate = true;
   resize();
 }

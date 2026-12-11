@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   mat, wind, windMat, lawnTexture, grassTuftGeometry, grassMat, grassTint,
   createTree, createPalm, createStone, createBoulder, createBush, createMushroom, createReeds,
-  createZoneSign,
+  createZoneSign, aoMatShared,
 } from './models.js';
 
 export const HALF = 62;
@@ -1009,7 +1009,9 @@ function buildInstances(scene) {
   // instanced layer of soft dark discs, so every prop sits on the meadow. It is
   // made first, because every tree paints its own disc as it is drawn.
   const discGeo = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
-  const discMat = mat('#2a1e10', { transparent: true, opacity: 0.2, depthWrite: false });
+  // one shared soft material for every contact disc, the same one the buildings
+  // use: a single texture for the whole island
+  const discMat = aoMatShared();
   const contact = new THREE.InstancedMesh(discGeo, discMat,
     treeData.length + TREE_HEADROOM + stoneData.length + bushData.length);
   contact.castShadow = false;

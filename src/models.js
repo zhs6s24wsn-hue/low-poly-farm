@@ -40,7 +40,35 @@ const geo = {
   ring: new THREE.RingGeometry(0.92, 1.06, 24).rotateX(-Math.PI / 2),
   tri: triGeo,
 };
-const aoMat = new THREE.MeshBasicMaterial({ color: '#2a1e10', transparent: true, opacity: 0.2, depthWrite: false });
+// A soft round falloff, drawn once: the contact shadow fades out at its edge
+// instead of ending in a hard polygon. Shared by every disc.
+function softShadowTexture() {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.8)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const aoMat = new THREE.MeshBasicMaterial({
+  color: '#2a1e10', transparent: true, opacity: 0.2, depthWrite: false,
+  // pushed back a little in depth, so the disc wins against the meadow it lies on
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  map: softShadowTexture(),
+});
+// The shared contact-shadow material, for the instanced discs of the forest too.
+export function aoMatShared() {
+  return aoMat;
+}
 
 // A small tileable grain, drawn once on a canvas: the ground and the water read
 // as surfaces with a little relief instead of flat colour.
@@ -152,11 +180,13 @@ function prop(parent, geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) {
   return m;
 }
 
-// A flat translucent disc under an object: a cheap contact shadow.
+// A flat translucent disc under an object: a cheap contact shadow. It is a soft
+// round gradient (not a hard-edged polygon), lifted a touch off the ground and
+// pushed back in depth, so it never flickers into the uneven meadow.
 export function aoDisc(parent, r) {
   const m = new THREE.Mesh(geo.disc, aoMat);
   m.scale.set(r, 1, r);
-  m.position.y = 0.02;
+  m.position.y = 0.045;
   m.renderOrder = -1;
   parent.add(m);
   return m;
