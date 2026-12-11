@@ -553,6 +553,15 @@ export function renderMenu(data, h) {
   box.innerHTML = '';
   if (data.profile) box.appendChild(profileCard(data.profile));
 
+  // Автор и что нового: две строки с кнопками, каждая не меньше 44 px. Они
+  // стоят выше вкладок, поэтому видны в меню на любой вкладке.
+  const support = rowEl('gift', 'Поддержать автора', data.author ? data.author.tag : '', '');
+  support.appendChild(goButton('Звёзды', h.onSupport));
+  box.appendChild(support);
+  const news = rowEl('news', 'Что нового', data.news || 'список изменений', '');
+  news.appendChild(goButton('Открыть', h.onUpdates));
+  box.appendChild(news);
+
   // Три вкладки меню: настройки, прогресс и справочник.
   const tabs = document.createElement('div');
   tabs.className = 'chips menu-tabs';
@@ -668,15 +677,6 @@ export function renderMenu(data, h) {
     seasonRow.appendChild(b);
   });
   box.appendChild(seasonRow);
-
-  // Автор и что нового: две строки с кнопками, каждая не меньше 44 px.
-  head('Об игре');
-  const support = rowEl('gift', 'Поддержать автора', data.author ? data.author.tag : '', '');
-  support.appendChild(goButton('Звёзды', h.onSupport));
-  box.appendChild(support);
-  const news = rowEl('news', 'Что нового', data.news || 'список изменений', '');
-  news.appendChild(goButton('Открыть', h.onUpdates));
-  box.appendChild(news);
 
   // Справочник живёт во вкладке меню, а не отдельной панелью над картой.
   head('Сохранение');
