@@ -4,6 +4,7 @@ import {
   HOUSE_NAMES, HOUSE_COST, QUESTS, xpForLevel, RESEARCH, BARN_CAP, UNLOCK, WORK_ROLES,
   SEASONS, SEASON_WEATHER, ORDER_SLOTS, ORDER_REFRESH_SEC, DAILY_BONUS, FREE_SEEDS,
   MAINTENANCE_MODE, MAINTENANCE_MESSAGE, VERSION, OFFLINE_MAX_SEC, resName,
+  AUTHOR, CHANGELOG,
 } from './config.js';
 import * as M from './models.js';
 import {
@@ -1601,6 +1602,24 @@ function playerProfile() {
   };
 }
 
+// The author's profile opens with the game's own topic: a player can send stars
+// or a gift there. Outside Telegram the same link opens in a new tab.
+function supportAuthor() {
+  const tg = window.Telegram?.WebApp;
+  if (tg && typeof tg.openTelegramLink === 'function') {
+    tg.openTelegramLink(AUTHOR.link);
+    return;
+  }
+  window.open(AUTHOR.link, '_blank', 'noopener');
+}
+
+// What was added and changed, newest first: the menu row shows the last version.
+function openUpdates() {
+  ui.renderUpdates({ author: AUTHOR, changelog: CHANGELOG, onSupport: supportAuthor });
+  ui.showSheet('updates');
+  sfx('click');
+}
+
 function renderMenuSheet() {
   const problems = checkGame();
   ui.renderMenu(
@@ -1609,6 +1628,8 @@ function renderMenuSheet() {
       settings: state.settings,
       season: state.season,
       version: VERSION,
+      author: AUTHOR,
+      news: CHANGELOG[0] ? `${CHANGELOG[0].version} · ${CHANGELOG[0].date}` : '',
       guide: guideData(),
       health: { ok: problems.length === 0, problems },
       questsDone: state.quest,
@@ -1648,6 +1669,8 @@ function renderMenuSheet() {
         renderMenuSheet();
       },
       onSeason: (index) => setSeason(index),
+      onSupport: () => supportAuthor(),
+      onUpdates: () => openUpdates(),
       onCheck: () => {
         const problems = checkGame();
         if (problems.length) {

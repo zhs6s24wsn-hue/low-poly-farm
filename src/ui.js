@@ -78,6 +78,7 @@ export function toast(msg) {
 
 const SHEETS = {
   build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu', tasks: 'tasks',
+  updates: 'updates',
 };
 
 // A closing panel slides away for a moment before it is hidden, so switching
@@ -514,6 +515,39 @@ function guideSection(box, data) {
   group('Переработка и рецепты', data.craft);
 }
 
+// Обновления: карточка автора и что добавилось или поменялось, версия за версией.
+export function renderUpdates(data) {
+  const box = $('updates-body');
+  box.innerHTML = '';
+  const author = data.author || {};
+  if (author.tag) {
+    const card = document.createElement('div');
+    card.className = 'upd-author';
+    card.innerHTML = `<span class="ico big">${ICONS.gift}</span>
+      <span class="upd-author-text"><b></b><small></small></span>`;
+    card.querySelector('b').textContent = 'Поддержать автора';
+    card.querySelector('small').textContent = `${author.tag} · звёзды и подарки в профиле`;
+    card.appendChild(goButton('Открыть', data.onSupport));
+    box.appendChild(card);
+  }
+  for (const entry of data.changelog || []) {
+    const ver = document.createElement('div');
+    ver.className = 'upd-ver';
+    ver.innerHTML = '<span></span><small></small>';
+    ver.querySelector('span').textContent = entry.version || '';
+    ver.querySelector('small').textContent = entry.date || '';
+    box.appendChild(ver);
+    const list = document.createElement('ul');
+    list.className = 'upd-list';
+    for (const line of entry.lines || []) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+  }
+}
+
 export function renderMenu(data, h) {
   const box = $('menu-body');
   box.innerHTML = '';
@@ -634,6 +668,15 @@ export function renderMenu(data, h) {
     seasonRow.appendChild(b);
   });
   box.appendChild(seasonRow);
+
+  // Автор и что нового: две строки с кнопками, каждая не меньше 44 px.
+  head('Об игре');
+  const support = rowEl('gift', 'Поддержать автора', data.author ? data.author.tag : '', '');
+  support.appendChild(goButton('Звёзды', h.onSupport));
+  box.appendChild(support);
+  const news = rowEl('news', 'Что нового', data.news || 'список изменений', '');
+  news.appendChild(goButton('Открыть', h.onUpdates));
+  box.appendChild(news);
 
   // Справочник живёт во вкладке меню, а не отдельной панелью над картой.
   head('Сохранение');

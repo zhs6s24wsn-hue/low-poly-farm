@@ -3379,3 +3379,83 @@ body.maint #tutor {
     height: 16px;
   }
 }
+
+
+
+/* ------------------------------------------------------------------ */
+/* Автор и обновления: карточка поддержки и список изменений            */
+
+.upd-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+  background: var(--cream-2);
+  border: 1px solid var(--line);
+}
+
+.upd-author .ico.big {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.upd-author-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.upd-author-text b {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.upd-author-text small {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upd-author .go {
+  flex: none;
+  padding: 11px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.upd-ver {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.upd-ver small {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.upd-list {
+  margin: 0 0 4px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.upd-list li {
+  margin: 3px 0;
+}
