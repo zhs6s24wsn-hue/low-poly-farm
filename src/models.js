@@ -40,30 +40,10 @@ const geo = {
   ring: new THREE.RingGeometry(0.92, 1.06, 24).rotateX(-Math.PI / 2),
   tri: triGeo,
 };
-// A soft round falloff, drawn once: the contact shadow fades out at its edge
-// instead of ending in a hard polygon. Shared by every disc.
-function softShadowTexture() {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.55, 'rgba(255,255,255,0.8)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 const aoMat = new THREE.MeshBasicMaterial({
   color: '#2a1e10', transparent: true, opacity: 0.2, depthWrite: false,
   // pushed back a little in depth, so the disc wins against the meadow it lies on
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  map: softShadowTexture(),
 });
 // The shared contact-shadow material, for the instanced discs of the forest too.
 export function aoMatShared() {
