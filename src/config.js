@@ -4,7 +4,6 @@ export const RES = {
   wood: { name: 'дерево', icon: 'wood' },
   stone: { name: 'камень', icon: 'stone' },
   planks: { name: 'доски', icon: 'planks' },
-  cutStone: { name: 'тёсаный камень', icon: 'cutstone' },
   wheat: { name: 'пшеница', icon: 'wheat' },
   carrot: { name: 'морковь', icon: 'carrot' },
   pumpkin: { name: 'тыква', icon: 'pumpkin' },
@@ -74,7 +73,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 80, planks: 10, coins: 40 }, bonus: 0.2 },
       { cost: { planks: 20, coins: 80 }, bonus: 0.35 },
-      { cost: { planks: 30, cutStone: 10, coins: 150 }, bonus: 0.5 },
+      { cost: { planks: 30, stone: 25, coins: 150 }, bonus: 0.5 },
     ],
   },
   coop: {
@@ -90,7 +89,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 45, stone: 15 }, cap: 2, time: 26 },
       { cost: { wood: 65, planks: 8, coins: 60 }, cap: 3, time: 22 },
-      { cost: { planks: 14, cutStone: 6, coins: 100 }, cap: 4, time: 18 },
+      { cost: { planks: 14, stone: 15, coins: 100 }, cap: 4, time: 18 },
     ],
   },
   barn: {
@@ -98,7 +97,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 70, stone: 30 }, cap: 1, time: 32 },
       { cost: { wood: 100, planks: 14, coins: 90 }, cap: 2, time: 27 },
-      { cost: { planks: 24, cutStone: 12, coins: 160 }, cap: 3, time: 22 },
+      { cost: { planks: 24, stone: 30, coins: 160 }, cap: 3, time: 22 },
     ],
   },
   sawmill: {
@@ -106,7 +105,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 50, stone: 20 }, time: 18, out: 2 },
       { cost: { wood: 80, planks: 10 }, time: 14, out: 3 },
-      { cost: { planks: 20, cutStone: 10, coins: 60 }, time: 10, out: 4 },
+      { cost: { planks: 20, stone: 25, coins: 60 }, time: 10, out: 4 },
     ],
   },
   quarry: {
@@ -114,7 +113,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 55, stone: 25 }, time: 22, out: 2 },
       { cost: { wood: 85, planks: 12 }, time: 17, out: 3 },
-      { cost: { planks: 22, cutStone: 12, coins: 70 }, time: 13, out: 4 },
+      { cost: { planks: 22, stone: 30, coins: 70 }, time: 13, out: 4 },
     ],
   },
   mill: {
@@ -122,7 +121,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 60, stone: 20 }, time: 20, out: 2 },
       { cost: { wood: 90, planks: 12, coins: 60 }, time: 16, out: 3 },
-      { cost: { planks: 24, cutStone: 8, coins: 110 }, time: 12, out: 4 },
+      { cost: { planks: 24, stone: 20, coins: 110 }, time: 12, out: 4 },
     ],
   },
   bakery: {
@@ -130,15 +129,15 @@ export const BUILD = {
     levels: [
       { cost: { wood: 70, stone: 25 }, time: 28, out: 2 },
       { cost: { wood: 100, planks: 14, coins: 70 }, time: 23, out: 3 },
-      { cost: { planks: 26, cutStone: 10, coins: 120 }, time: 18, out: 4 },
+      { cost: { planks: 26, stone: 25, coins: 120 }, time: 18, out: 4 },
     ],
   },
   workshop: {
     cat: 'craft', name: 'Мастерская', icon: 'workshop', r: 1.7, max: 1, craft: 'workshop',
     levels: [
       { cost: { wood: 80, planks: 10 }, time: 30, out: 1 },
-      { cost: { planks: 18, cutStone: 8, coins: 80 }, time: 25, out: 2 },
-      { cost: { planks: 30, cutStone: 16, coins: 140 }, time: 20, out: 3 },
+      { cost: { planks: 18, stone: 20, coins: 80 }, time: 25, out: 2 },
+      { cost: { planks: 30, stone: 40, coins: 140 }, time: 20, out: 3 },
     ],
   },
   well: {
@@ -146,7 +145,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 30, stone: 15 }, bonus: 0.15 },
       { cost: { wood: 45, planks: 6, coins: 30 }, bonus: 0.25 },
-      { cost: { planks: 12, cutStone: 8, coins: 60 }, bonus: 0.35 },
+      { cost: { planks: 12, stone: 20, coins: 60 }, bonus: 0.35 },
     ],
   },
   plot_corn: {
@@ -170,7 +169,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 80, stone: 30 }, time: 28, out: 1 },
       { cost: { wood: 110, planks: 14, coins: 90 }, time: 22, out: 2 },
-      { cost: { planks: 24, cutStone: 10, coins: 160 }, time: 17, out: 3 },
+      { cost: { planks: 24, stone: 25, coins: 160 }, time: 17, out: 3 },
     ],
   },
   weaver: {
@@ -178,7 +177,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 85, stone: 25 }, time: 30, out: 1 },
       { cost: { wood: 120, planks: 16, coins: 90 }, time: 24, out: 2 },
-      { cost: { planks: 26, cutStone: 8, coins: 170 }, time: 18, out: 3 },
+      { cost: { planks: 26, stone: 20, coins: 170 }, time: 18, out: 3 },
     ],
   },
   fishpier: {
@@ -194,7 +193,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 60, coins: 40 }, cut: 0.5 },
       { cost: { wood: 90, planks: 12, coins: 90 }, cut: 0.6 },
-      { cost: { planks: 20, cutStone: 8, coins: 160 }, cut: 0.7 },
+      { cost: { planks: 20, stone: 20, coins: 160 }, cut: 0.7 },
     ],
   },
   storage: {
@@ -210,15 +209,15 @@ export const BUILD = {
     levels: [
       { cost: { wood: 60, coins: 40 }, res: 1, mood: 2 },
       { cost: { wood: 90, planks: 12, coins: 80 }, res: 2, mood: 3 },
-      { cost: { planks: 20, cutStone: 10, coins: 150 }, res: 3, mood: 4 },
+      { cost: { planks: 20, stone: 25, coins: 150 }, res: 3, mood: 4 },
     ],
   },
   plaza: {
     cat: 'home', name: 'Площадь', icon: 'plaza', r: 2.0, max: 1,
     levels: [
       { cost: { wood: 40, stone: 30 }, mood: 8 },
-      { cost: { stone: 50, cutStone: 10 }, mood: 12 },
-      { cost: { cutStone: 20, coins: 100 }, mood: 16 },
+      { cost: { stone: 75 }, mood: 12 },
+      { cost: { stone: 50, coins: 100 }, mood: 16 },
     ],
   },
   fence: { cat: 'decor', name: 'Забор', icon: 'fence', r: 0.8, max: 200, levels: [{ cost: { wood: 2 } }] },
@@ -259,7 +258,7 @@ export const BUILD = {
     levels: [
       { cost: { wood: 40, coins: 20 }, mood: 4 },
       { cost: { wood: 60, planks: 10, coins: 40 }, mood: 6 },
-      { cost: { planks: 16, cutStone: 6, coins: 80 }, mood: 8 },
+      { cost: { planks: 16, stone: 15, coins: 80 }, mood: 8 },
     ],
   },
   haybale: {
@@ -281,10 +280,10 @@ export const ANIMALS = {
 
 export const CRAFT = {
   sawmill: { name: 'Лесопилка', icon: 'sawmill', verb: 'Пилить', inputs: { wood: 4 }, outputs: { planks: 1 } },
-  quarry: { name: 'Каменоломня', icon: 'quarry', verb: 'Тесать', inputs: { stone: 4 }, outputs: { cutStone: 1 } },
+  quarry: { name: 'Каменоломня', icon: 'quarry', verb: 'Добыть', inputs: { wood: 4 }, outputs: { stone: 4 } },
   mill: { name: 'Мельница', icon: 'mill', verb: 'Молоть', inputs: { wheat: 4 }, outputs: { flour: 1 } },
   bakery: { name: 'Пекарня', icon: 'bakery', verb: 'Печь', inputs: { flour: 3, egg: 2 }, outputs: { bread: 1 } },
-  workshop: { name: 'Мастерская', icon: 'workshop', verb: 'Собирать', inputs: { planks: 3, cutStone: 2 }, outputs: { furniture: 1 } },
+  workshop: { name: 'Мастерская', icon: 'workshop', verb: 'Собирать', inputs: { planks: 3, stone: 5 }, outputs: { furniture: 1 } },
   apiary: { name: 'Пасека', icon: 'honey', verb: 'Собрать мёд', inputs: {}, outputs: { honey: 1 } },
   dairy: { name: 'Сыроварня', icon: 'cheese', verb: 'Варить сыр', inputs: { milk: 3 }, outputs: { cheese: 1 } },
   weaver: { name: 'Ткацкая', icon: 'cloth', verb: 'Ткать', inputs: { wool: 3 }, outputs: { cloth: 1 } },
@@ -293,7 +292,7 @@ export const CRAFT = {
 
 // What one unit of a good is worth in coins when an order asks for it.
 export const ITEM_VALUE = {
-  wood: 1, stone: 2, planks: 4, cutStone: 5, wheat: 2, carrot: 2, pumpkin: 4, corn: 3,
+  wood: 1, stone: 2, planks: 4, wheat: 2, carrot: 2, pumpkin: 4, corn: 3,
   egg: 5, milk: 6, wool: 5, honey: 8, cheese: 10, cloth: 11, fish: 7, flour: 7, bread: 10, furniture: 16,
 };
 
@@ -339,8 +338,8 @@ export const RESEARCH = [
     note: ['энергия на сбор −15%', 'энергия на сбор −30%', 'энергия на сбор −45%'],
     costs: [
       { coins: 150, planks: 8 },
-      { coins: 300, planks: 18, cutStone: 6 },
-      { coins: 600, planks: 30, cutStone: 14 },
+      { coins: 300, planks: 18, stone: 15 },
+      { coins: 600, planks: 30, stone: 35 },
     ],
   },
   {
@@ -349,7 +348,7 @@ export const RESEARCH = [
     costs: [
       { coins: 180, wood: 120 },
       { coins: 360, planks: 20 },
-      { coins: 700, planks: 36, cutStone: 12 },
+      { coins: 700, planks: 36, stone: 30 },
     ],
   },
   {
@@ -417,7 +416,7 @@ export const MAINTENANCE_MESSAGE =
 
 
 // Build version, shown in the menu so testers know what they run.
-export const VERSION = 'v0.4.0';
+export const VERSION = 'v0.4.1';
 
 // Кто сделал ферму: профиль, куда игрок может отправить звёзды или подарок.
 export const AUTHOR = {
@@ -429,6 +428,16 @@ export const AUTHOR = {
 // Что добавилось и что поменялось, новые версии сверху. Строки короткие: их
 // читают с телефона, и каждая говорит об одном деле.
 export const CHANGELOG = [
+  {
+    version: 'v0.4.1',
+    date: 'декабрь 2026',
+    lines: [
+      'Один вид камня: «тёсаного камня» больше нет, везде обычный камень',
+      'Камней на острове больше: искать их стало проще',
+      'Каменоломня теперь добывает камень, ей нужно только дерево',
+      'Старый запас тёсаного камня перешёл в обычный камень',
+    ],
+  },
   {
     version: 'v0.4.0',
     date: 'декабрь 2026',
@@ -485,7 +494,6 @@ export const RES_FORMS = {
   wood: ['дерево', 'дерева', 'деревьев'],
   stone: ['камень', 'камня', 'камней'],
   planks: ['доска', 'доски', 'досок'],
-  cutStone: ['тёсаный камень', 'тёсаных камня', 'тёсаных камней'],
   wheat: ['пшеница', 'пшеницы', 'пшеницы'],
   carrot: ['морковь', 'моркови', 'моркови'],
   pumpkin: ['тыква', 'тыквы', 'тыкв'],

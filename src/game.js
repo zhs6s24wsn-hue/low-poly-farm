@@ -36,12 +36,12 @@ const XP = { gather: 2, harvest: 5, craft: 6, product: 8, order: 15, build: 8, u
 function freshState() {
   return {
     res: {
-      wood: 30, stone: 0, planks: 0, cutStone: 0, wheat: 0, carrot: 0, pumpkin: 0, corn: 0,
+      wood: 30, stone: 0, planks: 0, wheat: 0, carrot: 0, pumpkin: 0, corn: 0,
       egg: 0, milk: 0, wool: 0, honey: 0, cheese: 0, cloth: 0, fish: 0, flour: 0, bread: 0, furniture: 0,
       coins: 50,
     },
     stats: {
-      wood: 0, stone: 0, planks: 0, cutStone: 0, wheat: 0, carrot: 0, pumpkin: 0, corn: 0,
+      wood: 0, stone: 0, planks: 0, wheat: 0, carrot: 0, pumpkin: 0, corn: 0,
       egg: 0, milk: 0, wool: 0, honey: 0, cheese: 0, cloth: 0, fish: 0, flour: 0, bread: 0, furniture: 0,
       ordersDone: 0, upgrades: 0,
     },
@@ -262,7 +262,7 @@ let overflowToastAt = 0;
 
 // The farm is built from these: they are never sold off to make room, so a barn
 // that is full can always be spent on a building.
-const BUILD_MATERIALS = ['wood', 'stone', 'planks', 'cutStone'];
+const BUILD_MATERIALS = ['wood', 'stone', 'planks'];
 
 // Makes room for n of a good by selling what the barn can spare: the cheapest
 // goods first, and never the materials a farm is built from. Returns the coins.
@@ -2724,6 +2724,11 @@ function loadSave() {
   }
   if (!s || s.v !== 3) return;
   Object.assign(state.res, s.res || {});
+  // The old "cut stone" is gone: what was kept of it turns into plain stone.
+  if (state.res.cutStone) {
+    state.res.stone = (state.res.stone || 0) + state.res.cutStone * 2;
+    delete state.res.cutStone;
+  }
   Object.assign(state.stats, s.stats || {});
   state.level = s.level || 1;
   state.xp = s.xp || 0;
