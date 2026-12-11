@@ -95,6 +95,8 @@ const meadowLayers = []; // flowers and pebbles, thinner in the cold
 let rockLayer = null; // the stone instances, whitened by snow
 const zoneDiscs = []; // filled coves, painted with the rest of the ground
 const UP = new THREE.Vector3(0, 1, 0);
+// A matrix that shrinks an instance to nothing: a hidden tree, stone or disc.
+const hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export function addBlocker(x, z, r, obj) {
   blockers.push({ x, z, r, obj });
@@ -1014,6 +1016,9 @@ function buildInstances(scene) {
   const discMat = aoMatShared();
   const contact = new THREE.InstancedMesh(discGeo, discMat,
     treeData.length + TREE_HEADROOM + stoneData.length + bushData.length);
+  // every slot starts hidden: an unused disc must never sit at the origin,
+  // where it would show as a dark spot on the meadow
+  for (let i = 0; i < contact.instanceMatrix.count; i++) contact.setMatrixAt(i, hiddenMatrix);
   contact.castShadow = false;
   contact.receiveShadow = false;
   contact.renderOrder = -1;
@@ -1062,7 +1067,6 @@ export function instanceRecord(mesh, instanceId) {
 
 // Takes a tree or stone out of the world without touching the other instances.
 // A prop placed as a group has no instance parts, so it is only guarded here.
-const hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 export function hideProp(rec) {
   rec.gone = true;
   for (const part of rec.parts || []) {
