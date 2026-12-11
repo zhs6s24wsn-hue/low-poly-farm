@@ -559,6 +559,8 @@ export function createPen(level = 1) {
 
 export function createBarn(level = 1) {
   const g = new THREE.Group();
+  // a stone plinth lifts the timber off the wet grass
+  part(g, geo.box, mat('#9b9690'), 0, 0.09, 0, 2.3, 0.18, 1.9);
   part(g, geo.box, mat('#b5533c'), 0, 0.6, 0, 2.2, 1.2, 1.8);
   for (const x of [-1.1, 0, 1.1]) part(g, geo.box, mat('#f3e2cf'), x, 0.6, 0.91, 0.1, 1.2, 0.08);
   part(g, geo.box, mat('#f3e2cf'), 0, 0.6, 0.91, 2.1, 0.1, 0.08);
@@ -569,6 +571,10 @@ export function createBarn(level = 1) {
   prop(g, geo.box, mat('#e8c55a'), -0.6, 1.4, 0.2, 0.7, 0.3, 0.7);
   part(g, geo.cyl, mat('#a0703f'), 1.3, 0.3, -0.9, 0.24, 0.5, 0.24);
   part(g, geo.cyl, mat('#a0703f'), 1.6, 0.24, -0.5, 0.2, 0.4, 0.2);
+  // crates and a barrel by the door, the way a working barn looks
+  part(g, geo.box, mat('#c08a52'), -1.45, 0.2, 1.1, 0.46, 0.4, 0.46);
+  part(g, geo.box, mat('#a0703f'), -1.45, 0.5, 1.1, 0.4, 0.3, 0.4);
+  part(g, geo.cyl, mat('#8b6239'), 1.55, 0.28, 1.15, 0.3, 0.56, 0.3);
   banner(g, level);
   return g;
 }
@@ -746,6 +752,8 @@ export function createMarket(level = 1) {
 // A tall barn for grain and tools, with a wide door and a lean-to.
 export function createStorage(level = 1) {
   const g = new THREE.Group();
+  // a stone plinth under the timber walls
+  part(g, geo.box, mat('#9b9690'), 0, 0.08, 0, 2.7, 0.16, 2.1);
   part(g, geo.box, mat('#b5533c'), 0, 0.78, 0, 2.6, 1.56, 2.0);
   for (const x of [-1.3, 0, 1.3]) part(g, geo.box, mat('#f3e2cf'), x, 0.78, 1.01, 0.12, 1.56, 0.1);
   part(g, geo.box, mat('#f3e2cf'), 0, 0.78, 1.01, 2.6, 0.12, 0.1);

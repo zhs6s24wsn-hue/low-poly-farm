@@ -206,7 +206,12 @@ function colorAt(cx, cz, c) {
   if (zone && zone.kind === 'fill' && zone.open) return c.set(s === 'winter' ? '#e9efec' : '#8fb74a');
   const d = ratio(cx, cz);
   if (d > 1) return c.set(SEABED);
-  if (d > 0.8) return c.set(SEASON_SAND[s]);
+  if (d > 0.8) {
+    c.set(SEASON_SAND[s]);
+    // a wet band just above the waterline: darker sand, so the shore reads as an edge
+    const wet = Math.max(0, 1 - Math.abs(d - 0.852) / 0.012);
+    return wet > 0 ? c.lerp(mixC.set(s === 'winter' ? '#b9c6c4' : '#c4a36a'), wet * 0.7) : c;
+  }
   if (zone && !zone.open) return c.set(s === 'winter' ? '#c8d1ce' : LOCKED[0]);
   // soft, slowly changing shades of the season instead of hard patches
   const g = SEASON_GRASS[s];
@@ -634,6 +639,74 @@ export function nearestSiteRecord(x, z) {
   return best;
 }
 
+// Pebbles on the wet sand at the waterline, and low tussocks in the meadow: two
+// instanced layers that break up the flat ground. Winter hides the tussocks.
+let pebbleMesh = null;
+let hummockMesh = null;
+function buildNatureDetail(scene) {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const c = new THREE.Color();
+
+  // the water line sits near 86% of the way to the coast: pebbles lie just above it
+  const pebbles = [];
+  for (let i = 0; i < 900 && pebbles.length < 150; i++) {
+    const th = Math.random() * Math.PI * 2;
+    const d = 0.84 + Math.random() * 0.02;
+    pebbles.push([Math.cos(th) * coastRadius(th) * d, Math.sin(th) * coastRadius(th) * d]);
+  }
+  const stones = ['#cfc7b4', '#b9b2a2', '#d8cfbb', '#a9a28f'];
+  pebbleMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.16, 0), mat('#ffffff'), Math.max(1, pebbles.length));
+  pebbleMesh.castShadow = false;
+  pebbleMesh.receiveShadow = true;
+  pebbles.forEach(([x, z], i) => {
+    q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
+    s.set(0.8 + Math.random() * 0.7, 0.55 + Math.random() * 0.3, 0.8 + Math.random() * 0.7);
+    p.set(x, heightAt(x, z) + 0.02, z);
+    m.compose(p, q, s);
+    pebbleMesh.setMatrixAt(i, m);
+    pebbleMesh.setColorAt(i, c.set(stones[Math.floor(Math.random() * stones.length)]));
+  });
+  pebbleMesh.count = pebbles.length;
+  pebbleMesh.instanceMatrix.needsUpdate = true;
+  pebbleMesh.instanceColor.needsUpdate = true;
+  scene.add(pebbleMesh);
+
+  // tussocks: flattened domes on open meadow, clear of the glade, the trees and the coast
+  const hummocks = [];
+  for (let i = 0; i < 600 && hummocks.length < 90; i++) {
+    const x = rand(HALF - 6);
+    const z = rand(HALF - 6);
+    if (coastDist(x, z) < 8 || inClearing(x, z)) continue;
+    if (!spaceFree(x, z, 1.2)) continue;
+    hummocks.push([x, z]);
+  }
+  const greens = ['#6f9d3c', '#7aa83a', '#628f35'];
+  hummockMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
+    mat('#ffffff'),
+    Math.max(1, hummocks.length)
+  );
+  hummockMesh.castShadow = false;
+  hummockMesh.receiveShadow = true;
+  hummocks.forEach(([x, z], i) => {
+    q.setFromAxisAngle(UP, Math.random() * Math.PI * 2);
+    const r = 0.7 + Math.random() * 0.8;
+    s.set(r, r * 0.32, r);
+    p.set(x, heightAt(x, z) - 0.02, z);
+    m.compose(p, q, s);
+    hummockMesh.setMatrixAt(i, m);
+    hummockMesh.setColorAt(i, c.set(greens[Math.floor(Math.random() * greens.length)]));
+  });
+  hummockMesh.count = hummocks.length;
+  hummockMesh.visible = season !== 'winter';
+  hummockMesh.instanceMatrix.needsUpdate = true;
+  hummockMesh.instanceColor.needsUpdate = true;
+  scene.add(hummockMesh);
+}
+
 // Takes the nearest tree or stone out of the world, returning it or null.
 export function removePropNear(x, z, radius = 2.4) {
   let best = null;
@@ -1053,6 +1126,7 @@ function paintSeason() {
   // The sea picks up the look too, a tint over the water's own colours, and the
   // surf turns to a pale icy edge in the cold.
   if (water) water.material.color.set(SEASON_SEA[s]);
+  if (hummockMesh) hummockMesh.visible = s !== 'winter';
   if (shoreFoam) {
     shoreFoam.material.color.set(s === 'winter' ? '#e8f3fb' : '#ffffff');
     shoreFoam.material.opacity = s === 'winter' ? 0.85 : 0.6;
@@ -1128,6 +1202,7 @@ export function buildWorld(scene) {
     place(scene, createZoneSign(), sx, sz, 0, 'zonesign', i);
   });
 
+  buildNatureDetail(scene);
   buildInstances(scene);
 }
 
