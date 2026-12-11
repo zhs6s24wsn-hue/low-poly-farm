@@ -671,8 +671,8 @@ function buildNatureDetail(scene) {
   });
   pebbleMesh.count = pebbles.length;
   pebbleMesh.instanceMatrix.needsUpdate = true;
-  pebbleMesh.instanceColor.needsUpdate = true;
-  scene.add(pebbleMesh);
+  if (pebbleMesh.instanceColor) pebbleMesh.instanceColor.needsUpdate = true;
+  if (pebbles.length) scene.add(pebbleMesh);
 
   // tussocks: flattened domes on open meadow, clear of the glade, the trees and the coast
   const hummocks = [];
@@ -703,8 +703,8 @@ function buildNatureDetail(scene) {
   hummockMesh.count = hummocks.length;
   hummockMesh.visible = season !== 'winter';
   hummockMesh.instanceMatrix.needsUpdate = true;
-  hummockMesh.instanceColor.needsUpdate = true;
-  scene.add(hummockMesh);
+  if (hummockMesh.instanceColor) hummockMesh.instanceColor.needsUpdate = true;
+  if (hummocks.length) scene.add(hummockMesh);
 }
 
 // Takes the nearest tree or stone out of the world, returning it or null.
