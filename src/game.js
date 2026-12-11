@@ -3219,7 +3219,7 @@ setTimeout(hideSplash, 450);
 ui.bindTabs({
   build: () => openSheet('build'),
   orders: () => openSheet('orders'),
-  map: () => openSheet('map'),
+  friends: () => openSheet('friends'),
   farm: () => openSheet('farm'),
   menu: () => openSheet('menu'),
 });

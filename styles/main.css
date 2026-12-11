@@ -3459,3 +3459,25 @@ body.maint #tutor {
 .upd-list li {
   margin: 3px 0;
 }
+
+
+
+/* Друзья: заглушка «Скоро в игре», пока раздел не готов */
+.soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 12px;
+  text-align: center;
+}
+
+.soon-ico svg {
+  width: 56px;
+  height: 56px;
+}
+
+.soon b {
+  font-size: 17px;
+  color: var(--ink);
+}

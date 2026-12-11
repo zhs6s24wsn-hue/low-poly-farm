@@ -78,7 +78,7 @@ export function toast(msg) {
 
 const SHEETS = {
   build: 'build-panel', orders: 'orders', map: 'map', farm: 'farm', menu: 'menu', tasks: 'tasks',
-  updates: 'updates',
+  updates: 'updates', friends: 'friends',
 };
 
 // A closing panel slides away for a moment before it is hidden, so switching
